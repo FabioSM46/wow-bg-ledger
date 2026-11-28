@@ -1,0 +1,78 @@
+# BG Ledger
+
+A World of Warcraft: Forever addon that keeps a permanent record of your battlegrounds: games
+played, wins, losses, draws and early leaves, honor, marks, and statistics and charts over time.
+
+- Client: WoW Forever 1.60.x (`## Interface: 16001`)
+- Slash command: `/bgl`
+
+## Status
+
+Planning. Nothing is playable yet: see [ROADMAP.md](ROADMAP.md) for what each version will do.
+
+## Install
+
+Once a release exists: download `BGLedger-<version>.zip` from the
+[Releases](https://github.com/FabioSM46/wow-bg-ledger/releases) page and extract it into
+`World of Warcraft/_forever_/Interface/AddOns`, so that you get `AddOns/BGLedger/BGLedger.toc`.
+Addon managers that install from a GitHub link can use this repository's URL.
+
+## Development
+
+The repository root is the addon folder. To try your changes in game, link it into the client
+as `Interface/AddOns/BGLedger` and `/reload`.
+
+### Requirements
+
+| Tool | Version | Needed for |
+| ----- | ------------------------------- | ------------------ |
+| Lua   | 5.1 (the version the game embeds) | `busted` |
+| luarocks | any recent one               | installing `luacheck` and `busted` |
+| luacheck | 1.2.0                        | lint |
+| busted | 2.3.0                          | unit tests |
+| StyLua | 2.6.0                          | formatting |
+| gh    | 2.18.0 or later                 | pipeline scripts |
+| jq    | any recent one                  | pipeline scripts, `scripts/test/` |
+| python3 | 3.12 recommended              | DeepSeek reviewer tests |
+
+On Ubuntu/Debian:
+
+```bash
+sudo apt install lua5.1 liblua5.1-0-dev luarocks
+luarocks --lua-version=5.1 --local install luacheck 1.2.0
+luarocks --lua-version=5.1 --local install busted 2.3.0
+# StyLua: download the 2.6.0 binary from its GitHub releases and put it on PATH
+```
+
+### Gates
+
+```bash
+luacheck .
+stylua --check .
+busted
+```
+
+CI runs the same commands with the same versions (`.github/workflows/ci.yml`).
+
+### Workflow
+
+The integration branch is `develop` (the default branch); `main` receives only releases. Work
+goes issue → PR against `develop` → CI and automated DeepSeek review → merge. The rules for AI
+agents and the pipeline details are in [AGENTS.md](AGENTS.md).
+
+## Release
+
+A `v<version>` tag on a `main` commit starts `.github/workflows/release.yml`, which builds
+`BGLedger-<version>.zip` and attaches it to a draft GitHub release. The tag must match the
+`## Version:` line of `BGLedger.toc`. The release is published by hand after checking it.
+
+## Documentation
+
+- [Roadmap](ROADMAP.md)
+- [Decisions](docs/decisions.md)
+- [Rules for contributors and agents](AGENTS.md)
+
+## Notes
+
+World of Warcraft is a trademark of Blizzard Entertainment. BG Ledger is an independent project,
+neither affiliated with nor endorsed by Blizzard.

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: BG Ledger documentation
+    url: https://github.com/FabioSM46/wow-bg-ledger#readme
+    about: Read the README before opening an issue

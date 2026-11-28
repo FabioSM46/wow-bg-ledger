@@ -1,0 +1,34 @@
+-- luacheck configuration for BG Ledger (WoW Forever, Lua 5.1).
+-- Every global the addon writes or reads is declared here: anything else is a lint error.
+std = "lua51"
+max_line_length = 120
+codes = true
+
+exclude_files = {
+  "Libs/",
+  ".luarocks/",
+  "lua_modules/",
+}
+
+-- Written by the addon: SavedVariables and slash command names.
+globals = {
+  "BGLedgerDB",
+  "SLASH_BGLEDGER1",
+  "SlashCmdList",
+}
+
+-- WoW API read by the addon. Add an entry when the code starts using a new one,
+-- after checking it exists on WoW Forever (interface 16001).
+read_globals = {
+  "C_Timer",
+  "CreateFrame",
+  "DEFAULT_CHAT_FRAME",
+  "GetTime",
+  "time",
+  "date",
+}
+
+-- The specs run under busted, which provides its own globals.
+files["spec/"] = {
+  std = "+busted",
+}

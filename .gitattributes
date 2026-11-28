@@ -1,0 +1,22 @@
+# Keep line endings stable: the game reads LF and CRLF alike, the tools and the
+# privacy checks are tested against LF.
+* text=auto eol=lf
+
+# Development files stay out of the release zip (scripts/package-addon.sh uses
+# `git archive`, which honours export-ignore). Everything else ships in BGLedger/.
+.agents export-ignore
+.claude export-ignore
+.github export-ignore
+.opencode export-ignore
+.vscode export-ignore
+docs export-ignore
+scripts export-ignore
+spec export-ignore
+.busted export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore
+.luacheckrc export-ignore
+.stylua.toml export-ignore
+AGENTS.md export-ignore
+CLAUDE.md export-ignore
+ROADMAP.md export-ignore

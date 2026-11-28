@@ -1,0 +1,89 @@
+name: Report a bug
+description: Something in BG Ledger does not work as it should
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+assignees: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please write in English and keep to one problem per issue.
+
+        **Everything here is public.** Replace your username in file paths with `<user>`, and
+        remove emails or account names from logs and screenshots.
+
+  - type: input
+    id: version
+    attributes:
+      label: BG Ledger version
+      description: Shown by `/bgl version`, or the `## Version:` line of BGLedger.toc.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: game_version
+    attributes:
+      label: Game client
+      description: The WoW Forever client version from the login screen.
+      placeholder: "1.60.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: battleground
+    attributes:
+      label: Battleground
+      options:
+        - Alterac Valley
+        - Arathi Basin
+        - Darkspear Islands
+        - Warsong Gulch
+        - Battle for Gilneas
+        - Not tied to a battleground
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: What you saw, with the exact text of any Lua error (BugSack, or `/console scriptErrors 1`).
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: The shortest list of steps that makes the problem appear.
+      placeholder: |
+        1. Join Arathi Basin
+        2. Play until the end, the match ends in a win
+        3. `/bgl` shows it as a loss
+    validations:
+      required: true
+
+  - type: textarea
+    id: addons
+    attributes:
+      label: Other PvP addons enabled
+      description: Other addons that react to battlegrounds can interfere. List them, or write "none".
+      placeholder: PvPFlagTimer
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else
+      description: Drag images here. Check that they show no personal data.
+    validations:
+      required: false

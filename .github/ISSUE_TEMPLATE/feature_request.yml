@@ -1,0 +1,135 @@
+name: Feature (for maintainers)
+description: A refined feature, structured for the development pipeline. To propose an idea, use "Suggest a feature"
+title: "[Feature]: "
+labels: ["feature", "needs-refinement"]
+assignees: []
+body:
+  - type: dropdown
+    id: workspace
+    attributes:
+      label: Area
+      description: Which part of the repository does it touch?
+      options:
+        - addon (Lua)
+        - pipeline (CI / automation)
+        - shared (Cross-cutting)
+      default: 0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      description: Decides the branch prefix and the commit type
+      options:
+        - feature (New feature)
+        - enhancement (Improvement to an existing feature)
+        - refactor (Restructuring with no behaviour change)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: How urgent is it?
+      options:
+        - high (Blocks other work)
+        - medium (Normal priority)
+        - low (Useful but not urgent)
+      default: 1
+    validations:
+      required: true
+
+  - type: textarea
+    id: user_story
+    attributes:
+      label: User story
+      description: In the form "As a [role], I want [goal], so that [reason]". Be precise, the agent reads it literally.
+      placeholder: |
+        As a player who queues battlegrounds every day
+        I want `/bgl` to show my winrate for each battleground
+        so that I know where I win and where I lose
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance criteria
+      description: Conditions verifiable as pass/fail. No vague items like "works well".
+      placeholder: |
+        - [ ] `/bgl` prints one line per battleground with games, W/L and winrate
+        - [ ] Battlegrounds with no games are not listed
+        - [ ] Draws and early leaves are shown separately and counted in the winrate (D5)
+    validations:
+      required: true
+
+  - type: textarea
+    id: technical_context
+    attributes:
+      label: Technical context
+      description: |
+        **REQUIRED**. It is the agent's main guide.
+        Suggested subsections: Files to modify, Patterns to follow, Constraints.
+      placeholder: |
+        ### Files to modify
+        - Core/Stats.lua (new pure function: winrate by map)
+        - spec/stats_spec.lua (its specs)
+        - Slash.lua (`/bgl` output)
+
+        ### Patterns to follow
+        - Statistics are pure functions over the list of matches; the slash command only formats
+
+        ### Constraints
+        - No WoW API call in Core/
+        - No new embedded library without discussing it
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: |
+        **REQUIRED**. What this issue does NOT cover.
+        Keeps the agent from doing more than needed.
+      placeholder: |
+        - Do not add the window (v0.2)
+        - Do not change the match record shape
+    validations:
+      required: true
+
+  - type: textarea
+    id: code_pointers
+    attributes:
+      label: Code pointers
+      description: |
+        `file:line` references to existing code to read first.
+      placeholder: |
+        - Core/Stats.lua:10 (existing aggregation by period)
+        - Slash.lua:5 (command registration)
+    validations:
+      required: false
+
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Issues, PRs or configuration that must be completed first.
+      placeholder: |
+        - Requires #12 (match record and SavedVariables)
+    validations:
+      required: false
+
+  - type: textarea
+    id: test_strategy
+    attributes:
+      label: Test strategy
+      description: What to test, edge cases and how to verify the result.
+      placeholder: |
+        - Spec: three maps with mixed results give the expected winrates
+        - Edge case: a map with only early leaves has a 0% winrate, not a division by zero
+    validations:
+      required: false

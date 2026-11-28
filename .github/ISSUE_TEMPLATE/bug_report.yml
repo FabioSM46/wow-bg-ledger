@@ -1,0 +1,85 @@
+name: Bug (for maintainers)
+description: A triaged bug, structured for the development pipeline. To report a problem, use "Report a bug"
+title: "[Bug]: "
+labels: ["bug"]
+assignees: []
+body:
+  - type: dropdown
+    id: workspace
+    attributes:
+      label: Area
+      description: Which part of the repository is involved?
+      options:
+        - addon (Lua)
+        - pipeline (CI / automation)
+        - shared (Cross-cutting)
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: The observed behaviour. Include the exact Lua error (BugSack or `/console scriptErrors 1`) and its stack.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+      description: The correct behaviour, precise enough to derive a test from it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Ordered steps. The agent tries to reproduce the bug before fixing it.
+      placeholder: |
+        1. Join Warsong Gulch
+        2. Disconnect and log back in before the match ends
+        3. The match is recorded twice: once as left early, once as a win
+    validations:
+      required: true
+
+  - type: textarea
+    id: technical_context
+    attributes:
+      label: Technical context
+      description: |
+        **REQUIRED**. Logs, errors and the code paths involved.
+      placeholder: |
+        Log:
+        ```
+        BGLedger/Core/Match.lua:42: attempt to index local 'record' (a nil value)
+        ```
+
+        Relevant files:
+        - Core/Match.lua (match lifecycle)
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: |
+        **REQUIRED**. What this fix must NOT touch.
+      placeholder: |
+        - Do not change the SavedVariables schema
+        - Do not touch the statistics
+    validations:
+      required: true
+
+  - type: textarea
+    id: code_pointers
+    attributes:
+      label: Code pointers
+      description: |
+        `file:line` references to read first. Format `path/to/file.lua:42`.
+      placeholder: |
+        - Core/Match.lua:42 (origin of the error)
+    validations:
+      required: false
