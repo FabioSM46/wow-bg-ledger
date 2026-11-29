@@ -329,7 +329,13 @@ local function enter(store)
 	if not inBattleground() then
 		return
 	end
-	local _, map, instanceId = activeSlot()
+	local active, map, instanceId = activeSlot()
+	-- A new match opens only while a queue slot shows the battleground as active: with no
+	-- active slot the player is on the way out of a finished one (or the slots are not
+	-- filled yet after a login), and the next status update opens it if it is real.
+	if not active and store.open == nil then
+		return
+	end
 	if map == nil then
 		-- No slot names the battleground: the instance name opens a new match, but never
 		-- continues or replaces an open one (a different spelling would close it as left).
@@ -353,6 +359,7 @@ local function enter(store)
 		faction = FACTIONS[faction] and faction or nil,
 		now = now(),
 		honor = Tracker.ReadHonor(),
+		ended = winner() ~= nil,
 	})
 	if previous ~= nil then
 		log("closed " .. describe(previous))
@@ -365,7 +372,9 @@ end
 -- Records the end of the open match when the game reports a winner. Without the own
 -- scoreboard row it asks for the scoreboard and waits for it (the next
 -- UPDATE_BATTLEFIELD_SCORE), up to SCORE_WAIT seconds; force records it without.
-local function finish(store, force)
+-- elsewhere (forced only) means the player is already in another battleground: its
+-- scoreboard and run time are not this match's, so neither is read.
+local function finish(store, force, elsewhere)
 	local open = store.open
 	if type(open) ~= "table" then
 		return
@@ -379,7 +388,10 @@ local function finish(store, force)
 		return
 	end
 
-	local score = ownScore()
+	local score
+	if not elsewhere then
+		score = ownScore()
+	end
 	if watched ~= open then
 		watched, watchedWinner = open, winnerRaw
 		if score == nil and not force then
@@ -405,7 +417,7 @@ local function finish(store, force)
 	local outcome, match = Session.OnMatchEnd(store, {
 		winnerRaw = winnerRaw,
 		now = now(),
-		runTime = runTime(),
+		runTime = not elsewhere and runTime() or nil,
 		honor = Tracker.ReadHonor(),
 		score = score,
 	})
@@ -454,6 +466,12 @@ local function update()
 	end
 	if inBattleground() then
 		if winner() == nil then
+			-- The open match already had a winner and this battleground has none: it is a
+			-- new match on the same map (no instance ID tells them apart). The finished one
+			-- is recorded with its real result first, so the new one is never merged into it.
+			if watched ~= nil and watched == store.open and watchedWinner ~= nil then
+				finish(store, true, true)
+			end
 			enter(store)
 		else
 			finish(store, false)
