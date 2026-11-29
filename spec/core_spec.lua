@@ -55,9 +55,10 @@ describe("Core and Slash", function()
 	end)
 
 	describe("ADDON_LOADED", function()
-		it("creates a v1 store on first install", function()
+		it("creates a store at the current schema version on first install", function()
 			game.fire("ADDON_LOADED", "BGLedger")
-			assert.are.equal(1, game.global("BGLedgerDB").schemaVersion)
+			assert.are.equal(ns.Schema.VERSION, game.global("BGLedgerDB").schemaVersion)
+			assert.are.equal(2, ns.Schema.VERSION)
 			assert.are.equal(game.global("BGLedgerDB"), ns.db)
 		end)
 

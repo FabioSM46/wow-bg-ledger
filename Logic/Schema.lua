@@ -14,20 +14,32 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 1
+Schema.VERSION = 2
+
+-- The tabs of the window (issue #20), in display order. The first one is the default.
+Schema.VALID_TABS = { "history", "summary", "charts" }
+
+-- Where the window sits and which tab it shows. Returns a new table on every call.
+local function windowDefaults()
+	return { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = Schema.VALID_TABS[1] }
+end
 
 -- One account-wide store, matches kept per character (D9).
 --
--- v1:
+-- v2:
 --   {
---     schemaVersion = 1,
+--     schemaVersion = 2,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
 --       debug = false,
+--       window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" },
 --     },
 --     chars = { ["Name-Realm"] = { matches = {}, open = nil } },
 --   }
+--
+-- v1: the same without settings.window.
+--
 -- Returns a new table on every call: the marks are copied, never Result.DEFAULT_MARKS itself.
 function Schema.Defaults()
 	local marks = {}
@@ -40,6 +52,7 @@ function Schema.Defaults()
 			marks = marks,
 			winrateCountsDrawsAndLeaves = true,
 			debug = false,
+			window = windowDefaults(),
 		},
 		chars = {},
 	}
@@ -73,6 +86,12 @@ Schema.migrations = {
 	-- 0 -> 1: bootstrap. A first install (nil or an empty table) becomes a v1 store.
 	[1] = function(db)
 		fillMissing(db, Schema.Defaults())
+	end,
+	-- 1 -> 2: settings.window, where the window sits and which tab it shows. Only that
+	-- field is added; every other field, the matches and the open match included, stays
+	-- as it was.
+	[2] = function(db)
+		fillMissing(db, { settings = { window = windowDefaults() } })
 	end,
 }
 
@@ -113,6 +132,64 @@ function Schema.Migrate(db)
 	-- A setting added to the defaults without a shape change reaches old stores here.
 	fillMissing(db, Schema.Defaults())
 	return db, nil
+end
+
+-- The nine frame anchor points, the only values SetPoint accepts for point and
+-- relativePoint: anything else makes the window fail when it is created.
+local VALID_POINTS = {
+	TOPLEFT = true,
+	TOP = true,
+	TOPRIGHT = true,
+	LEFT = true,
+	CENTER = true,
+	RIGHT = true,
+	BOTTOMLEFT = true,
+	BOTTOM = true,
+	BOTTOMRIGHT = true,
+}
+
+-- Returns db.settings.window, creating it (and settings) from the defaults when missing
+-- or not a table. A field of the wrong type, an anchor that is not one of the nine frame
+-- points, or a tab outside Schema.VALID_TABS, is reset
+-- to its default in place, so the window can read every field without checking it.
+-- Returns nil when db is not a table.
+function Schema.WindowSettings(db)
+	if type(db) ~= "table" then
+		return nil
+	end
+	if type(db.settings) ~= "table" then
+		db.settings = {}
+	end
+	local window = db.settings.window
+	if type(window) ~= "table" then
+		window = windowDefaults()
+		db.settings.window = window
+	end
+
+	local defaults = windowDefaults()
+	for _, key in ipairs({ "point", "relativePoint" }) do
+		if not VALID_POINTS[window[key]] then
+			window[key] = defaults[key]
+		end
+	end
+	for _, key in ipairs({ "x", "y" }) do
+		local value = window[key]
+		-- value ~= value is NaN, which no frame can be anchored at.
+		if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+			window[key] = defaults[key]
+		end
+	end
+	local known = false
+	for _, tab in ipairs(Schema.VALID_TABS) do
+		if window.tab == tab then
+			known = true
+			break
+		end
+	end
+	if not known then
+		window.tab = defaults.tab
+	end
+	return window
 end
 
 -- "Name-Realm", the key of a character in db.chars. Returns nil when either part is

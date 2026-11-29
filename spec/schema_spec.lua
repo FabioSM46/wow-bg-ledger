@@ -7,6 +7,10 @@ describe("Schema", function()
 		Schema = helper.load({ "Logic/Result.lua", "Logic/Schema.lua" }).Schema
 	end)
 
+	local WINDOW_DEFAULTS = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" }
+
+	-- A realistic v1 store: two characters, every result kind, a match with no honor, a
+	-- scoreboard line, a winner the game reported raw and a match still open.
 	local function v1Store()
 		return {
 			schemaVersion = 1,
@@ -18,26 +22,86 @@ describe("Schema", function()
 			chars = {
 				["Thrall-Earthfury"] = {
 					matches = {
-						{ map = "Warsong Gulch", result = "win", startedAt = 1000, endedAt = 2000 },
-						{ map = "Arathi Basin", result = "left", startedAt = 3000, endedAt = 3100 },
+						{
+							map = "Warsong Gulch",
+							instanceId = 489,
+							faction = "Horde",
+							startedAt = 1000,
+							endedAt = 2000,
+							duration = 1000,
+							result = "win",
+							winnerRaw = 0,
+							honorBefore = 1200,
+							honorAfter = 1450,
+							score = { killingBlows = 7, honorableKills = 31, deaths = 2 },
+						},
+						{
+							map = "Arathi Basin",
+							startedAt = 3000,
+							endedAt = 3100,
+							duration = 100,
+							result = "left",
+							honorBefore = 1450,
+						},
+						{
+							map = "Alterac Valley",
+							instanceId = 30,
+							faction = "Horde",
+							startedAt = 4000,
+							endedAt = 7600,
+							duration = 3600,
+							result = "draw",
+							winnerRaw = 255,
+							score = { killingBlows = 0, honorableKills = 12, deaths = 9 },
+						},
+					},
+					open = { map = "Warsong Gulch", instanceId = 489, startedAt = 8000, honorBefore = 1500 },
+				},
+				["Jaina-Argent Dawn"] = {
+					matches = {
+						{
+							map = "Arathi Basin",
+							instanceId = 529,
+							faction = "Alliance",
+							startedAt = 500,
+							endedAt = 1700,
+							duration = 1200,
+							result = "loss",
+							winnerRaw = 0,
+							honorBefore = 0,
+							honorAfter = 80,
+							score = { killingBlows = 3, honorableKills = 15, deaths = 6 },
+						},
 					},
 				},
 			},
 		}
 	end
 
-	it("is at version 1", function()
-		assert.are.equal(1, Schema.VERSION)
+	local function v2Store()
+		local db = v1Store()
+		db.schemaVersion = 2
+		db.settings.window = { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = 120.5, y = -40, tab = "charts" }
+		return db
+	end
+
+	it("is at version 2", function()
+		assert.are.equal(2, Schema.VERSION)
+	end)
+
+	it("lists the window tabs in display order", function()
+		assert.are.same({ "history", "summary", "charts" }, Schema.VALID_TABS)
 	end)
 
 	describe("Defaults", function()
-		it("returns the v1 shape", function()
+		it("returns the v2 shape", function()
 			assert.are.same({
-				schemaVersion = 1,
+				schemaVersion = 2,
 				settings = {
 					marks = { win = 3, draw = 1, loss = 1, left = 0 },
 					winrateCountsDrawsAndLeaves = true,
 					debug = false,
+					window = WINDOW_DEFAULTS,
 				},
 				chars = {},
 			}, Schema.Defaults())
@@ -47,6 +111,7 @@ describe("Schema", function()
 			local a, b = Schema.Defaults(), Schema.Defaults()
 			assert.are_not.equal(a, b)
 			assert.are_not.equal(a.settings.marks, b.settings.marks)
+			assert.are_not.equal(a.settings.window, b.settings.window)
 		end)
 
 		it("takes the marks from Result.DEFAULT_MARKS without sharing the table", function()
@@ -70,13 +135,13 @@ describe("Schema", function()
 	end)
 
 	describe("Migrate", function()
-		it("turns nil into a v1 store", function()
+		it("turns nil into a v2 store", function()
 			local db, problem = Schema.Migrate(nil)
 			assert.is_nil(problem)
 			assert.are.same(Schema.Defaults(), db)
 		end)
 
-		it("turns an empty table into a v1 store, in place", function()
+		it("turns an empty table into a v2 store, in place", function()
 			local saved = {}
 			local db, problem = Schema.Migrate(saved)
 			assert.is_nil(problem)
@@ -84,8 +149,67 @@ describe("Schema", function()
 			assert.are.same(Schema.Defaults(), db)
 		end)
 
-		it("leaves a v1 store identical", function()
-			local saved = v1Store()
+		describe("from v1 to v2", function()
+			it("adds settings.window and keeps everything else as it was", function()
+				local saved = v1Store()
+				local matchesBefore = {}
+				for key, char in pairs(saved.chars) do
+					matchesBefore[key] = char.matches
+				end
+				local openBefore = saved.chars["Thrall-Earthfury"].open
+
+				local db, problem = Schema.Migrate(saved)
+				assert.is_nil(problem)
+				assert.are.equal(saved, db)
+				assert.are.equal(2, db.schemaVersion)
+				assert.are.same(WINDOW_DEFAULTS, db.settings.window)
+
+				-- Every field but the new one and the version is deeply equal to the v1 store.
+				local expected = v1Store()
+				expected.schemaVersion = 2
+				expected.settings.window = WINDOW_DEFAULTS
+				assert.are.same(expected, db)
+
+				-- The tables themselves are the same: nothing was rebuilt or copied.
+				for key, matches in pairs(matchesBefore) do
+					assert.are.equal(matches, db.chars[key].matches)
+				end
+				assert.are.equal(openBefore, db.chars["Thrall-Earthfury"].open)
+				assert.are.same(v1Store().chars, db.chars)
+			end)
+
+			it("runs only the v2 step on a v1 store", function()
+				local saved = v1Store()
+				Schema.migrations[2](saved)
+				local expected = v1Store()
+				expected.settings.window = WINDOW_DEFAULTS
+				assert.are.same(expected, saved)
+			end)
+
+			it("completes a partial settings.window without touching its fields", function()
+				local saved = v1Store()
+				saved.settings.window = { x = 50, tab = "summary" }
+				local db = Schema.Migrate(saved)
+				assert.are.same(
+					{ point = "CENTER", relativePoint = "CENTER", x = 50, y = 0, tab = "summary" },
+					db.settings.window
+				)
+			end)
+
+			it("rebuilds a settings.window that is not a table and keeps the matches", function()
+				for _, broken in ipairs({ "TOPLEFT", 5, true }) do
+					local saved = v1Store()
+					saved.settings.window = broken
+					local db, problem = Schema.Migrate(saved)
+					assert.is_nil(problem)
+					assert.are.same(WINDOW_DEFAULTS, db.settings.window)
+					assert.are.same(v1Store().chars, db.chars)
+				end
+			end)
+		end)
+
+		it("leaves a v2 store identical", function()
+			local saved = v2Store()
 			local before = helper.copy(saved)
 			local db, problem = Schema.Migrate(saved)
 			assert.is_nil(problem)
@@ -93,9 +217,19 @@ describe("Schema", function()
 			assert.are.same(before, db)
 		end)
 
+		it("rebuilds a non-table settings.window of a v2 store from the defaults, without touching matches", function()
+			local saved = v2Store()
+			saved.settings.window = "oops"
+			local db, problem = Schema.Migrate(saved)
+			assert.is_nil(problem)
+			assert.are.same(WINDOW_DEFAULTS, db.settings.window)
+			assert.are.same(v1Store().chars, db.chars)
+		end)
+
 		it("keeps the matches of a v1 store", function()
 			local db = Schema.Migrate(v1Store())
-			assert.are.equal(2, #db.chars["Thrall-Earthfury"].matches)
+			assert.are.equal(3, #db.chars["Thrall-Earthfury"].matches)
+			assert.are.equal(1, #db.chars["Jaina-Argent Dawn"].matches)
 		end)
 
 		it("fills a setting a v1 store lacks without touching the others", function()
@@ -113,7 +247,7 @@ describe("Schema", function()
 			assert.is_nil(problem)
 			assert.are.same({ win = 3, draw = 1, loss = 1, left = 0 }, db.settings.marks)
 			assert.is_true(db.settings.debug)
-			assert.are.equal(2, #db.chars["Thrall-Earthfury"].matches)
+			assert.are.same(v1Store().chars, db.chars)
 
 			for _, broken in ipairs({ { schemaVersion = 1, settings = "oops" }, { schemaVersion = 1, chars = 5 } }) do
 				db, problem = Schema.Migrate(broken)
@@ -151,21 +285,120 @@ describe("Schema", function()
 		it("runs every step of the chain from the stored version", function()
 			assert.are.equal(Schema.VERSION, #Schema.migrations)
 			local ran = {}
-			Schema.VERSION = 3
-			Schema.migrations[2] = function(db)
-				ran[#ran + 1] = 2
-				db.two = true
-			end
+			Schema.VERSION = 4
 			Schema.migrations[3] = function(db)
 				ran[#ran + 1] = 3
 				assert.are.equal(2, db.schemaVersion)
+				assert.is_table(db.settings.window)
+				db.three = true
+			end
+			Schema.migrations[4] = function(db)
+				ran[#ran + 1] = 4
+				assert.are.equal(3, db.schemaVersion)
 			end
 			local db, problem = Schema.Migrate(v1Store())
 			assert.is_nil(problem)
-			assert.are.same({ 2, 3 }, ran)
-			assert.are.equal(3, db.schemaVersion)
-			assert.is_true(db.two)
-			assert.are.equal(2, #db.chars["Thrall-Earthfury"].matches)
+			assert.are.same({ 3, 4 }, ran)
+			assert.are.equal(4, db.schemaVersion)
+			assert.is_true(db.three)
+			assert.are.same(v1Store().chars, db.chars)
+		end)
+	end)
+
+	describe("WindowSettings", function()
+		it("returns the stored window table", function()
+			local db = Schema.Migrate(v2Store())
+			local window = Schema.WindowSettings(db)
+			assert.are.equal(db.settings.window, window)
+			assert.are.same(
+				{ point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = 120.5, y = -40, tab = "charts" },
+				window
+			)
+		end)
+
+		it("creates the window table when it is missing", function()
+			local db = { schemaVersion = 2, settings = {}, chars = {} }
+			local window = Schema.WindowSettings(db)
+			assert.are.same(WINDOW_DEFAULTS, window)
+			assert.are.equal(db.settings.window, window)
+		end)
+
+		it("creates settings and window when settings is missing or not a table", function()
+			for _, db in ipairs({ {}, { settings = "oops" } }) do
+				local window = Schema.WindowSettings(db)
+				assert.are.same(WINDOW_DEFAULTS, window)
+				assert.are.equal(db.settings.window, window)
+			end
+		end)
+
+		it("replaces a window that is not a table", function()
+			local db = { settings = { window = 7 } }
+			assert.are.same(WINDOW_DEFAULTS, Schema.WindowSettings(db))
+		end)
+
+		it("reads an unknown tab as history", function()
+			for _, tab in ipairs({ "graphs", "", 3, false }) do
+				local db = Schema.Migrate(v2Store())
+				db.settings.window.tab = tab
+				local window = Schema.WindowSettings(db)
+				assert.are.equal("history", window.tab)
+				assert.are.equal("TOPLEFT", window.point)
+				assert.are.equal(120.5, window.x)
+			end
+		end)
+
+		it("keeps every valid tab", function()
+			for _, tab in ipairs(Schema.VALID_TABS) do
+				local db = Schema.Migrate(nil)
+				db.settings.window.tab = tab
+				assert.are.equal(tab, Schema.WindowSettings(db).tab)
+			end
+		end)
+
+		it("resets a field of the wrong type to its default", function()
+			local db = {
+				settings = { window = { point = 3, relativePoint = "", x = "10", y = 0 / 0, tab = "summary" } },
+			}
+			assert.are.same(
+				{ point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "summary" },
+				Schema.WindowSettings(db)
+			)
+			db.settings.window.x = math.huge
+			db.settings.window.y = -math.huge
+			local window = Schema.WindowSettings(db)
+			assert.are.equal(0, window.x)
+			assert.are.equal(0, window.y)
+		end)
+
+		it("resets an anchor that is not one of the nine frame points", function()
+			local db = { settings = { window = { point = "CENTERX", relativePoint = "center", x = 5, y = 6 } } }
+			local window = Schema.WindowSettings(db)
+			assert.are.equal("CENTER", window.point)
+			assert.are.equal("CENTER", window.relativePoint)
+			assert.are.equal(5, window.x)
+		end)
+
+		it("keeps every valid anchor", function()
+			local points =
+				{ "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+			for _, point in ipairs(points) do
+				local db = { settings = { window = { point = point, relativePoint = point } } }
+				local window = Schema.WindowSettings(db)
+				assert.are.equal(point, window.point)
+				assert.are.equal(point, window.relativePoint)
+			end
+		end)
+
+		it("leaves the matches alone", function()
+			local db = Schema.Migrate(v1Store())
+			db.settings.window = nil
+			Schema.WindowSettings(db)
+			assert.are.same(v1Store().chars, db.chars)
+		end)
+
+		it("returns nil for a store that is not a table", function()
+			assert.is_nil(Schema.WindowSettings(nil))
+			assert.is_nil(Schema.WindowSettings("garbage"))
 		end)
 	end)
 
@@ -197,7 +430,7 @@ describe("Schema", function()
 			local existing = db.chars["Thrall-Earthfury"]
 			local char = Schema.EnsureChar(db, "Thrall-Earthfury")
 			assert.are.equal(existing, char)
-			assert.are.equal(2, #char.matches)
+			assert.are.equal(3, #char.matches)
 		end)
 
 		it("adds a missing matches list to an existing character", function()
