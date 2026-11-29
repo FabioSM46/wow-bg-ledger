@@ -47,7 +47,7 @@ To be verified in game with a debug mode (`/bgl debug`) that logs the raw events
 - Match start: `UPDATE_BATTLEFIELD_STATUS` with status `active`, plus `PLAYER_ENTERING_WORLD` in a battleground instance
 - Match end: `GetBattlefieldWinner()` stops returning `nil` (expected `0` = Horde, `1` = Alliance; check what a draw returns), usually together with the final scoreboard (`UPDATE_BATTLEFIELD_SCORE`)
 - Left early: we leave the instance while the match is active and no winner was set
-- Same match after a rejoin: compare the battleground instance ID (from `GetBattlefieldStatus`) and the map with the open entry; an open entry is closed as "left early" only when the queue slot no longer shows that match as active (not on a simple disconnect)
+- Same match after a rejoin: compare the map and, if the client ever exposes one, the battleground instance ID from `GetBattlefieldStatus` with the open entry (on WoW Forever the third return is `0`, see "Verified in game"); an open entry is closed as "left early" only when the queue slot no longer shows that match as active (not on a simple disconnect)
 - Duration: `GetBattlefieldInstanceRunTime()` if available, otherwise our own timer
 
 #### Verified in game
@@ -61,9 +61,12 @@ Alterac Valley matches:
 - `IsInInstance()` returns `true, "pvp"` inside a battleground and `false, "none"` outside.
 - `GetBattlefieldStatus(1)` returns `"active", "<map name>", 0` during a match: the map name is
   reliable, but the third return is `0`, not an instance ID. Rejoin detection falls back to the
-  map alone (the provisional rule in `Logic/Session.lua`).
+  map alone (the provisional rule in `Logic/Session.lua`). Limitation: with the map alone, two
+  matches on the same map cannot be told apart, so the open entry is matched by map plus the
+  queue slot state and the re-enter window, never proven to be the same match.
 - `GetBattlefieldWinner()` returns `nil` during the match and `1` after an Alliance win, so `1` =
-  Alliance as expected. The value for a draw is still unknown.
+  Alliance as expected. No Horde win has been observed yet, so `0` = Horde is still unverified,
+  and so is the value for a draw.
 - `GetBattlefieldInstanceRunTime()` returns milliseconds inside the instance (for example
   `852405` near the end of a 14-minute match) and `0` outside it.
 - Honor is currency **1792** ("Honor Points", `maxQuantity` 25000) through
@@ -122,9 +125,12 @@ WoW has no built-in chart widget, so the addon draws its own:
 
 ## Open questions
 
-- What does `GetBattlefieldWinner()` return for a draw on WoW Forever? Verify with `/bgl debug`.
+- What does `GetBattlefieldWinner()` return for a Horde win (expected `0`) and for a draw on
+  WoW Forever? Verify with `/bgl debug`.
 - How long does the client keep the player in a finished battleground? The re-enter window in
-  `Logic/Session.lua` (`REENTER_WINDOW`, 150 s) assumes about two minutes.
+  `Logic/Session.lua` (`REENTER_WINDOW`, 150 s, about 2.5 minutes) is a guess, unverified.
+- Without an instance ID, how often does map-only rejoin detection attach an entry to the wrong
+  match (for example two Alterac Valley matches in a row)?
 - Which field identifies the player's own scoreboard row (issue #39)?
 
 Answered in game (see "Verified in game" above): there is no usable instance ID in
