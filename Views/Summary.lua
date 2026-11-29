@@ -83,7 +83,8 @@ local function row(label, summary, columns, hideZeroNeutral)
 	local cells = {}
 	for i, column in ipairs(columns) do
 		local value = values[column]
-		local text = tostring(value)
+		-- A count missing from a summary shows blank, never the word "nil".
+		local text = value == nil and "" or tostring(value)
 		if hideZeroNeutral and (column == "D" or column == "Left") and value == 0 then
 			text = ""
 		end
@@ -203,8 +204,18 @@ local function draw(entry, data)
 	end
 end
 
+-- Window.RegisterTab keeps a tab's frame when the tab registers again, so build can run
+-- twice on the same frame: the lines already made stay in the pool (hidden until the next
+-- refresh draws them) instead of being orphaned on screen.
 local function build(frame)
-	lines[frame] = {}
+	local pool = lines[frame]
+	if pool == nil then
+		lines[frame] = {}
+		return
+	end
+	for _, entry in ipairs(pool) do
+		hide(entry)
+	end
 end
 
 local function refresh(frame, ctx)
@@ -234,5 +245,8 @@ local function refresh(frame, ctx)
 		hide(pool[i])
 	end
 end
+
+-- Exposed so a spec can register the tab again on the same frame.
+Summary.Build, Summary.Refresh = build, refresh
 
 Window.RegisterTab("summary", build, refresh)

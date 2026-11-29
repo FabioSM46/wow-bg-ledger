@@ -189,6 +189,50 @@ describe("Summary", function()
 			assert.are.equal("-", rows.maps[2].cells[6].text)
 		end)
 
+		it("renders each winrate as the same text /bgl prints", function()
+			local cases = {
+				{ fixture(), settings() },
+				{ { match("Arathi Basin", "draw", TODAY + 10, 0) }, settings() },
+			}
+			cases[2][2].winrateCountsDrawsAndLeaves = false
+			for _, case in ipairs(cases) do
+				local matches, rules = case[1], case[2]
+				local c = ctx(matches)
+				c.settings = rules
+				local rows = Summary.Rows(Summary.Data(c, DATE))
+				local chat = Chat.FormatSummary(Chat.Collect(matches, nil, rules, NOW, DATE), {})
+				local labels =
+					{ Total = "Total", Today = "Today", ["This week"] = "This week", ["All time"] = "All time" }
+				local found = 0
+				for _, text in ipairs(chat) do
+					for i = 2, #rows.top do
+						local row = rows.top[i]
+						local prefix = labels[row.label] .. ": "
+						if text:sub(1, #prefix) == prefix then
+							assert.truthy(text:find("winrate " .. row.cells[6].text .. ",", 1, true))
+							found = found + 1
+						end
+					end
+					for i = 2, #rows.maps do
+						local row = rows.maps[i]
+						local prefix = "  " .. row.label .. ": "
+						if text:sub(1, #prefix) == prefix then
+							assert.are.equal("winrate " .. row.cells[6].text, text:match("winrate %S+$"))
+							found = found + 1
+						end
+					end
+				end
+				assert.are.equal(#rows.top - 1 + #rows.maps - 1, found)
+			end
+		end)
+
+		it("shows a count missing from a summary as blank", function()
+			local summary = { games = 1, wins = 1, losses = 0, winrate = 1 }
+			local data = { total = summary, allTime = summary, byMap = {} }
+			local rows = Summary.Rows(data)
+			assert.are.same({ "Total", "1", "1", "0", "", "", "100%", "", "" }, texts(rows.top[2]))
+		end)
+
 		it("labels the total as filtered when a filter is in use", function()
 			local matches = fixture()
 			local rows = Summary.Rows(Summary.Data(ctx(matches, { matches[1] }), DATE))
@@ -253,6 +297,17 @@ describe("Summary", function()
 			assert.truthy(text:find("All time", 1, true))
 			assert.truthy(text:find("Warsong Gulch", 1, true))
 			assert.truthy(text:find("40%", 1, true))
+			assert.are.same({}, game.errors)
+		end)
+
+		it("hides the lines of an earlier build when the tab registers again", function()
+			start(store(fixture()))
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			local before = shown()
+			-- Window.RegisterTab keeps the content frame, so build runs again on it.
+			ns.Window.RegisterTab("summary", ns.Summary.Build, ns.Summary.Refresh)
+			assert.are.equal(before, shown())
 			assert.are.same({}, game.errors)
 		end)
 
