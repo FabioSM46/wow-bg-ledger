@@ -44,6 +44,14 @@ local function out(text)
 	DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. text)
 end
 
+-- Prints one debug line, only while debug output is on: the printer the other game
+-- files (Game/Tracker.lua) use for their diagnostics.
+function Debug.Log(text)
+	if Debug.IsOn() then
+		out(tostring(text))
+	end
+end
+
 -- Debug output is on only with a usable store whose setting is true.
 function Debug.IsOn()
 	local db = ns.db
