@@ -57,7 +57,8 @@ describe("/bgl debug", function()
 			assert.truthy(game.chat[1]:find("on$"))
 			bgl("debug")
 			assert.is_false(game.global("BGLedgerDB").settings.debug)
-			assert.truthy(game.chat[2]:find("off$"))
+			assert.truthy(game.chat[2]:find("every event registered", 1, true))
+			assert.truthy(game.chat[3]:find("off$"))
 		end)
 
 		it("keeps the setting across a reload", function()
@@ -81,6 +82,15 @@ describe("/bgl debug", function()
 			assert.are.same({ schemaVersion = 99 }, game.global("BGLedgerDB"))
 			bgl("debug dump")
 			assert.truthy(chatContains("dump winner="))
+		end)
+
+		it("refuses to toggle when settings is not a table, without raising", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			ns.db.settings = "broken"
+			assert.has_no.errors(function()
+				bgl("debug")
+			end)
+			assert.truthy(game.chat[1]:find("cannot toggle", 1, true))
 		end)
 
 		it("prints the usage for an unknown argument", function()
@@ -134,8 +144,8 @@ describe("/bgl debug", function()
 			for _, event in ipairs(ns.Debug.EVENTS) do
 				game.fire(event, "a", "", nil)
 			end
-			assert.are.equal(1 + #ns.Debug.EVENTS, #game.chat)
-			local line = game.chat[2]
+			assert.are.equal(2 + #ns.Debug.EVENTS, #game.chat)
+			local line = game.chat[3]
 			assert.truthy(line:find('UPDATE_BATTLEFIELD_STATUS ["a"]', 1, true))
 			assert.truthy(line:find("winner=(1)", 1, true))
 			assert.truthy(line:find('inInstance=(true, "pvp")', 1, true))
@@ -143,6 +153,15 @@ describe("/bgl debug", function()
 			assert.truthy(line:find('q1=("active", "Warsong Gulch", 7)', 1, true))
 			assert.truthy(line:find('q2=("none", "", 0)', 1, true))
 			assert.falsy(line:find("q3", 1, true))
+		end)
+
+		it("escapes chat markup and cuts long strings on a character boundary", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("debug")
+			local long = string.rep("a", 59) .. "\195\169" .. "tail"
+			game.fire("CHAT_MSG_BG_SYSTEM_NEUTRAL", "|cffff0000Red|r", long)
+			local line = game.chat[3]
+			assert.truthy(line:find('["||cffff0000Red||r", "' .. string.rep("a", 59) .. '"...]', 1, true))
 		end)
 
 		it("prints n/a for missing APIs and error for one that raises", function()
@@ -154,11 +173,44 @@ describe("/bgl debug", function()
 			assert.has_no.errors(function()
 				game.fire("PLAYER_LEAVING_WORLD")
 			end)
-			local line = game.chat[2]
+			local line = game.chat[3]
 			assert.truthy(line:find("winner=error", 1, true))
 			assert.truthy(line:find("inInstance=n/a", 1, true))
 			assert.truthy(line:find("runTime=n/a", 1, true))
 			assert.truthy(line:find("status=n/a", 1, true))
+		end)
+	end)
+
+	describe("events the client does not know", function()
+		it("are skipped at load, the addon keeps working and debug names them", function()
+			game.restore()
+			game = helper.stubGame()
+			local createFrame = game.global("CreateFrame")
+			game.setGlobal("CreateFrame", function(...)
+				local frame = createFrame(...)
+				local register = frame.RegisterEvent
+				function frame:RegisterEvent(event)
+					if event == "CURRENCY_DISPLAY_UPDATE" then
+						error("Attempt to register unknown event")
+					end
+					register(self, event)
+				end
+				return frame
+			end)
+			assert.has_no.errors(function()
+				ns = helper.load(FILES)
+			end)
+			assert.are.same({ "CURRENCY_DISPLAY_UPDATE" }, ns.skippedEvents)
+			game.fire("ADDON_LOADED", "BGLedger")
+			assert.is_table(ns.db)
+			bgl("debug")
+			assert.truthy(
+				game.chat[2]:find("events skipped (unknown to this client): CURRENCY_DISPLAY_UPDATE", 1, true)
+			)
+			bgl("debug dump")
+			assert.truthy(chatContains("events skipped (unknown to this client): CURRENCY_DISPLAY_UPDATE"))
+			game.fire("PLAYER_LEAVING_WORLD")
+			assert.truthy(chatContains("PLAYER_LEAVING_WORLD"))
 		end)
 	end)
 
@@ -226,6 +278,21 @@ describe("/bgl debug", function()
 			assert.truthy(chatContains("1 of 2 currency list entries match 'honor'"))
 			assert.truthy(chatContains("GetPVPSessionStats (3, 40)"))
 			assert.truthy(chatContains("CreateLine: present, CreateTexture: present"))
+		end)
+
+		it("reports a scoreboard reader that raises as error, not present", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.setGlobal("UnitName", function()
+				return "Me"
+			end)
+			game.setGlobal("GetNumBattlefieldScores", function()
+				return 2
+			end)
+			game.setGlobal("GetBattlefieldScore", function()
+				error("boom")
+			end)
+			bgl("debug dump")
+			assert.truthy(chatContains("own row not found among 2 rows (GetBattlefieldScore error)"))
 		end)
 
 		it("says when the own scoreboard row is missing", function()

@@ -53,10 +53,16 @@ end
 local function format(value)
 	local kind = type(value)
 	if kind == "string" then
+		local cut = ""
 		if #value > MAX_STRING then
-			value = string.sub(value, 1, MAX_STRING) .. "..."
+			-- Cut on a UTF-8 character boundary: drop a lead byte and its continuation
+			-- bytes left dangling at the end.
+			value = string.gsub(string.sub(value, 1, MAX_STRING), "[\192-\255][\128-\191]*$", "")
+			cut = "..."
 		end
-		return '"' .. value .. '"'
+		-- Escape after the cut: chat messages carry |c colours and |H links, and an
+		-- unescaped pipe would render as markup (or a half escape) instead of text.
+		return '"' .. string.gsub(value, "|", "||") .. '"' .. cut
 	elseif kind == "table" then
 		-- One level only: enough for the info tables the C_ APIs return.
 		local keys = {}
@@ -171,8 +177,12 @@ local function dumpScoreboard()
 		out("scoreboard: " .. rows .. " rows; UnitName " .. okName)
 		return
 	end
+	local sawError = false
 	for i = 1, rows do
 		local function check(okRow, ...)
+			if okRow == "error" then
+				sawError = true
+			end
 			if okRow == true and select(1, ...) == me then
 				out(
 					string.format("scoreboard: own row %d of %d %s", i, rows, "(" .. join(select("#", ...), ...) .. ")")
@@ -189,7 +199,7 @@ local function dumpScoreboard()
 		string.format(
 			"scoreboard: own row not found among %d rows (GetBattlefieldScore %s)",
 			rows,
-			type(GetBattlefieldScore) == "function" and "present" or "n/a"
+			type(GetBattlefieldScore) ~= "function" and "n/a" or (sawError and "error" or "present")
 		)
 	)
 end
@@ -246,10 +256,20 @@ local function dumpCreateLine()
 	)
 end
 
+-- The events the client refused to register (Core.lua, ns.On): never logged.
+function Debug.SkippedEvents()
+	local skipped = ns.skippedEvents or {}
+	if #skipped == 0 then
+		return "events: every event registered"
+	end
+	return "events skipped (unknown to this client): " .. table.concat(skipped, ", ")
+end
+
 -- The one-shot snapshot of /bgl debug dump. It works with debug off and with
 -- unusable saved data: it reads only the game.
 function Debug.Dump()
 	out("dump " .. Debug.Context())
+	out(Debug.SkippedEvents())
 	dumpScoreboard()
 	dumpHonor()
 	dumpCreateLine()
@@ -265,12 +285,15 @@ local function command(args)
 		out("usage: /bgl debug (toggle the event log) or /bgl debug dump (one snapshot)")
 		return
 	end
-	if ns.db == nil then
+	if not (ns.db and type(ns.db.settings) == "table") then
 		out("cannot toggle: the saved data is unusable (" .. tostring(ns.dbError) .. "). /bgl debug dump still works.")
 		return
 	end
 	ns.db.settings.debug = not Debug.IsOn()
 	out(Debug.IsOn() and "on" or "off")
+	if Debug.IsOn() then
+		out(Debug.SkippedEvents())
+	end
 end
 
 -- Exempt from the unusable-saved-data check: the dump only reads the game.
