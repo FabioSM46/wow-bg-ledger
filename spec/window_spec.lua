@@ -138,6 +138,25 @@ describe("Window", function()
 			assert.are.equal(height - Window.FILTER_HEIGHT, height2)
 		end)
 
+		it("keeps the alpha without SetColorTexture", function()
+			local calls = {}
+			local texture = {
+				SetTexture = function(_, path)
+					calls.texture = path
+				end,
+				SetVertexColor = function(_, ...)
+					calls.vertex = { ... }
+				end,
+				SetAlpha = function(_, a)
+					calls.alpha = a
+				end,
+			}
+			Window.PaintTexture(texture, "highlight")
+			assert.are.same({ 1, 1, 1 }, calls.vertex)
+			assert.are.equal(0x33 / 255, calls.alpha)
+			assert.is_string(calls.texture)
+		end)
+
 		it("turns a colour of ns.Colors into 0-1 numbers", function()
 			local r, g, b, a = ns.ColorRGBA("win")
 			assert.are.equal(0x1e / 255, r)
@@ -370,6 +389,54 @@ describe("Window", function()
 
 			Window.SetMatchFilter(nil)
 			assert.are.equal(2, #history.ctx.filtered)
+		end)
+
+		it("does not recurse when the filter bar or a tab refreshes the window itself", function()
+			start(store({ match("Warsong Gulch", "win"), match("Arathi Basin", "loss") }))
+			local barRefreshes, tabRefreshes = 0, 0
+			Window.RegisterFilterBar(nil, function()
+				barRefreshes = barRefreshes + 1
+				Window.SetMatchFilter(function(matches)
+					return { matches[2] }
+				end)
+			end)
+			Window.RegisterTab("history", nil, function(_, ctx)
+				tabRefreshes = tabRefreshes + 1
+				assert.are.equal("Arathi Basin", ctx.filtered[1].map)
+				Window.Refresh()
+			end)
+			Window.Show()
+			-- The filter bar's own SetMatchFilter is absorbed; the tab's Refresh runs one more pass.
+			assert.are.equal(2, barRefreshes)
+			assert.are.equal(2, tabRefreshes)
+			assert.are.equal(0, #game.errors)
+			Window.Refresh()
+			assert.are.equal(4, tabRefreshes)
+		end)
+
+		it("shows no match in progress and no match with unusable but readable saved data", function()
+			start({ schemaVersion = 99, chars = { [KEY] = { matches = { match("A", "win") }, open = { map = "B" } } } })
+			Window.Show()
+			assert.is_nil(visibleText():find("Recording", 1, true))
+			assert.are.same({}, Window.GetMatches())
+		end)
+
+		it("puts the window back in the middle with /bgl show reset", function()
+			local db = store({})
+			db.settings = { window = { point = "TOPLEFT", relativePoint = "TOPLEFT", x = 5000, y = -5000 } }
+			start(db)
+			bgl("show reset")
+			assert.is_true(Window.IsShown())
+			local point, _, relativePoint, x, y = root():GetPoint(1)
+			assert.are.same({ "CENTER", "CENTER", 0, 0 }, { point, relativePoint, x, y })
+			assert.are.same({ "CENTER", "CENTER", 0, 0 }, {
+				db.settings.window.point,
+				db.settings.window.relativePoint,
+				db.settings.window.x,
+				db.settings.window.y,
+			})
+			bgl("show reset")
+			assert.is_true(Window.IsShown())
 		end)
 
 		it("keeps the shell working when a tab raises", function()

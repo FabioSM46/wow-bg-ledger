@@ -36,6 +36,7 @@
 --   Window.GetFilteredMatches()  the same through the match filter (all of them without one)
 --   Window.Refresh()             re-renders the shown tab; does nothing while the window is closed
 --   Window.Show() / Hide() / Toggle() / IsShown() / Select(key) / Selected()
+--   Window.ResetPosition()       back to the middle of the screen (also "/bgl show reset")
 --   Window.ContentSize()         width, height of a tab's content frame
 --   Window.FontString(parent, template)  a font string, guarded against a missing font template
 --   Window.PaintTexture(texture, colorKey)  colours a texture from ns.Colors
@@ -157,8 +158,11 @@ function Window.PaintTexture(texture, key)
 	if type(texture.SetColorTexture) == "function" then
 		texture:SetColorTexture(r, g, b, a)
 	else
+		-- Older clients' SetVertexColor ignores a fourth argument: the alpha goes through
+		-- SetAlpha, so a translucent colour (the hover highlight) stays translucent.
 		texture:SetTexture(WHITE)
-		texture:SetVertexColor(r, g, b, a)
+		texture:SetVertexColor(r, g, b)
+		texture:SetAlpha(a)
 	end
 end
 
@@ -188,7 +192,12 @@ end
 
 -- Data ---------------------------------------------------------------------------------
 
+-- Nil while the saved data is unusable, like settings(): the window then shows only the
+-- reason, and a tab file asking for matches gets none.
 local function currentChar()
+	if ns.dbError ~= nil then
+		return nil
+	end
 	local db = ns.db
 	if type(db) ~= "table" or type(db.chars) ~= "table" then
 		return nil
@@ -309,7 +318,7 @@ end
 local function restorePosition()
 	local window = settings()
 	ui.frame:ClearAllPoints()
-	if window == nil then
+	if window == nil or window.point == nil then
 		ui.frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 	else
 		ui.frame:SetPoint(window.point, UIParent, window.relativePoint, window.x, window.y)
@@ -477,10 +486,13 @@ local function context()
 	}
 end
 
-function Window.Refresh()
-	if ui == nil or not ui.frame:IsShown() then
-		return
-	end
+-- Window.Refresh is re-entrant safe: a call made while a refresh runs (a filter bar that
+-- calls SetMatchFilter from its refresh, a tab that calls Select) does not recurse. A call
+-- made while the filter bar runs is absorbed, since the filtered matches are computed
+-- after it; a call made later in the refresh runs once more when it ends.
+local refreshing, pending = false, false
+
+local function render()
 	local ctx = context()
 	ui.status:SetText(Window.StatusText(ctx.open) or "")
 
@@ -492,6 +504,7 @@ function Window.Refresh()
 	else
 		ui.filterArea:Hide()
 	end
+	pending = false
 	if state == "tab" then
 		local ok, result = pcall(filtered, ctx.matches)
 		if not ok then
@@ -523,6 +536,29 @@ function Window.Refresh()
 		local frame = tabFrame(key)
 		frame:Show()
 		run(tabs[key], frame, ctx)
+	end
+end
+
+function Window.Refresh()
+	if refreshing then
+		pending = true
+		return
+	end
+	if ui == nil or not ui.frame:IsShown() then
+		return
+	end
+	refreshing = true
+	pending = false
+	local ok, err = pcall(render)
+	-- One more pass at most for a call made while the tabs ran: a part that refreshes the
+	-- window from its own refresh cannot loop.
+	if ok and pending then
+		pending = false
+		ok, err = pcall(render)
+	end
+	refreshing, pending = false, false
+	if not ok then
+		report(err)
 	end
 end
 
@@ -572,9 +608,29 @@ function Window.Selected()
 	return currentTab()
 end
 
+-- Puts the window back in the middle of the screen and saves that position: the way back
+-- for a window saved on a larger screen or at another UI scale that opens off-screen.
+function Window.ResetPosition()
+	local window = settings()
+	if window ~= nil then
+		window.point, window.relativePoint, window.x, window.y = "CENTER", "CENTER", 0, 0
+	end
+	if ui ~= nil then
+		restorePosition()
+	end
+end
+
 ns.Listen("matchesChanged", function()
 	Window.Refresh()
 end)
 
 -- Exempt from the unusable-saved-data check: the window shows the reason itself.
-ns.Slash.Register("show", Window.Toggle, true)
+-- "/bgl show reset" also puts the window back in the middle of the screen and opens it.
+ns.Slash.Register("show", function(args)
+	if string.lower(args or "") == "reset" then
+		Window.ResetPosition()
+		Window.Show()
+		return
+	end
+	Window.Toggle()
+end, true)
