@@ -22,6 +22,7 @@ Views\Colors.lua
 Views\Window.lua
 Views\Charts.lua
 Views\Filters.lua
+Views\History.lua
 Views\Chat.lua
 Views\Summary.lua
 Views\ChartsTab.lua
