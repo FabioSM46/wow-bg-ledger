@@ -33,6 +33,7 @@ read_globals = {
   "GetNumBattlefieldScores",
   "GetPVPLifetimeStats",
   "GetPVPSessionStats",
+  "GetRealmName",
   "GetTime",
   "IsInInstance",
   "UnitName",
