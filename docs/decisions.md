@@ -51,3 +51,8 @@ existing library is proven to work on WoW Forever and is maintained.
 Issues, skills, CI, DeepSeek review, labeller, iteration lifecycle and release come from
 wow-don, adapted to a Lua addon: the gates are luacheck, StyLua and busted, and a release is a
 zip with a single `BGLedger/` folder.
+
+## D9 — Licence: MIT
+
+The addon is distributed under the MIT License, held by `FabioSM46`. `LICENSE` ships inside the
+release zip.
