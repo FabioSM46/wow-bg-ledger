@@ -7,6 +7,8 @@
 --
 --   /bgl        totals, one line per map, today / this week / all time
 --   /bgl help   the list of commands
+--
+-- /bgl show is registered by Views/Window.lua.
 local _, ns = ...
 
 local Chat = {}
@@ -14,13 +16,8 @@ ns.Chat = Chat
 
 local Stats = assert(ns.Stats, "Logic/Stats.lua must be loaded before Views/Chat.lua")
 
--- The one colour table of the chat view (AGENTS.md: colour signals state). Values are the
--- AARRGGBB part of a |c escape. No other file of the view writes a colour literal.
-ns.Colors = {
-	win = "ff1eff00",
-	loss = "ffff2020",
-	neutral = "ffb0b0b0",
-}
+-- The colours come from ns.Colors (Views/Colors.lua); this file writes no colour literal.
+assert(ns.Colors, "Views/Colors.lua must be loaded before Views/Chat.lua")
 
 -- Maps printed at most; the rest is folded into one line, so the summary stays short.
 Chat.MAX_MAPS = 5
@@ -29,6 +26,7 @@ Chat.EMPTY = "Play a battleground: it will be recorded automatically."
 
 local HELP = {
 	"/bgl: a summary of your battlegrounds",
+	"/bgl show: open or close the window",
 	"/bgl debug: toggle the log of battleground events",
 	"/bgl debug dump: print one snapshot of the game values",
 	"/bgl help: this list",

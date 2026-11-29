@@ -238,11 +238,17 @@ local function describe(match)
 	return table.concat(parts, ", ")
 end
 
+-- Logs a Session outcome and tells the views the store changed (the window refreshes).
+local function changed(outcome, match)
+	log(outcome .. " " .. describe(match))
+	ns.Notify("matchesChanged")
+end
+
 local function settleHonor(store)
 	local honor = Tracker.ReadHonor()
 	local outcome, match = Session.UpdateLastHonor(store, honor, now(), Tracker.HONOR_WINDOW)
 	if outcome ~= nil then
-		log(outcome .. " " .. describe(match))
+		changed(outcome, match)
 	end
 end
 
@@ -295,7 +301,7 @@ local function enter(store)
 		log("closed " .. describe(previous))
 	end
 	if outcome ~= nil then
-		log(outcome .. " " .. describe(match))
+		changed(outcome, match)
 	end
 end
 
@@ -351,7 +357,7 @@ local function finish(store, force)
 		log("end not recorded yet (winner " .. tostring(winnerRaw) .. ", faction " .. tostring(open.faction) .. ")")
 		return
 	end
-	log(outcome .. " " .. describe(match))
+	changed(outcome, match)
 	watched, watchedWinner = nil, nil
 	scheduleHonorSettle()
 end
@@ -376,7 +382,7 @@ local function leave(store)
 	local outcome, match = Session.OnQueueSlotGone(store, { now = now() })
 	watched, watchedWinner = nil, nil
 	if outcome ~= nil then
-		log(outcome .. " " .. describe(match))
+		changed(outcome, match)
 		settleHonor(store)
 		scheduleHonorSettle()
 	end

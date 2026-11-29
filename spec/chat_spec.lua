@@ -10,6 +10,7 @@ describe("Chat", function()
 		"Logic/Schema.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
+		"Views/Colors.lua",
 		"Views/Chat.lua",
 	}
 	local game, ns, Chat

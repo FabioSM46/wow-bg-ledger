@@ -1,0 +1,406 @@
+local helper = require("spec.helper")
+
+-- Views/Window.lua: the pure helpers, then the shell against stubbed frames.
+describe("Window", function()
+	local FILES = {
+		"Core.lua",
+		"Logic/Result.lua",
+		"Logic/Stats.lua",
+		"Logic/Session.lua",
+		"Logic/Schema.lua",
+		"Game/Slash.lua",
+		"Game/Debug.lua",
+		"Views/Colors.lua",
+		"Views/Window.lua",
+		"Views/Chat.lua",
+	}
+	local KEY = "Tester-Realm"
+	local game, ns, Window
+
+	local function match(map, result)
+		return { map = map, result = result, startedAt = 1000, endedAt = 1600, honorBefore = 0, honorAfter = 10 }
+	end
+
+	-- Loads the addon on a saved store; nil is a first install.
+	local function start(db)
+		game.setGlobal("BGLedgerDB", db)
+		ns = helper.load(FILES)
+		Window = ns.Window
+		game.fire("ADDON_LOADED", "BGLedger")
+	end
+
+	local function store(matches, open)
+		return { schemaVersion = 2, chars = { [KEY] = { matches = matches or {}, open = open } } }
+	end
+
+	local function bgl(message)
+		game.global("SlashCmdList").BGLEDGER(message)
+	end
+
+	-- The window's root frame: the first frame whose parent is UIParent.
+	local function root()
+		for _, frame in ipairs(game.frames) do
+			if frame.parent == game.global("UIParent") then
+				return frame
+			end
+		end
+		return nil
+	end
+
+	-- Every font string text under a widget, shown or not, joined by newlines.
+	local function texts(widget, visibleOnly, out)
+		out = out or {}
+		for _, region in ipairs(widget.regions or {}) do
+			if region.kind == "FontString" and region.text ~= nil and region.text ~= "" then
+				if not visibleOnly or region:IsVisible() then
+					out[#out + 1] = region.text
+				end
+			end
+		end
+		for _, child in ipairs(widget.children or {}) do
+			texts(child, visibleOnly, out)
+		end
+		return out
+	end
+
+	local function visibleText()
+		return table.concat(texts(root(), true), "\n")
+	end
+
+	-- A tab whose build and refresh count their calls.
+	local function spyTab(key)
+		local spy = { builds = 0, refreshes = 0 }
+		Window.RegisterTab(key, function(frame, ctx)
+			spy.builds = spy.builds + 1
+			spy.frame = frame
+			spy.buildCtx = ctx
+		end, function(frame, ctx)
+			spy.refreshes = spy.refreshes + 1
+			spy.frame = frame
+			spy.ctx = ctx
+		end)
+		return spy
+	end
+
+	before_each(function()
+		game = helper.stubGame()
+		game.setGlobal("UnitName", function()
+			return "Tester"
+		end)
+		game.setGlobal("GetRealmName", function()
+			return "Realm"
+		end)
+		game.setGlobal("time", function()
+			return 5000
+		end)
+	end)
+
+	after_each(function()
+		game.setGlobal("UnitName", nil)
+		game.setGlobal("GetRealmName", nil)
+		game.setGlobal("time", nil)
+		game.restore()
+	end)
+
+	describe("pure helpers", function()
+		before_each(function()
+			start(nil)
+		end)
+
+		it("decides the state of the content area", function()
+			assert.are.equal("error", Window.State("broken", 3, 3))
+			assert.are.equal("empty", Window.State(nil, 0, 0))
+			assert.are.equal("empty", Window.State(nil, nil, nil))
+			assert.are.equal("noMatch", Window.State(nil, 3, 0))
+			assert.are.equal("tab", Window.State(nil, 3, 1))
+		end)
+
+		it("names the match in progress, escaping a pipe", function()
+			assert.is_nil(Window.StatusText(nil))
+			assert.are.equal("Recording: Warsong Gulch", Window.StatusText({ map = "Warsong Gulch" }))
+			assert.are.equal("Recording: a battleground", Window.StatusText({}))
+			assert.are.equal("Recording: A||cffB", Window.StatusText({ map = "A|cffB" }))
+		end)
+
+		it("uses the same empty sentence as /bgl", function()
+			assert.are.equal(ns.Chat.EMPTY, Window.EMPTY)
+			assert.are.equal(Window.EMPTY, Window.Message("empty"))
+			assert.are.equal(Window.NO_MATCH, Window.Message("noMatch"))
+			assert.is_nil(Window.Message("tab"))
+			assert.truthy(Window.Message("error", "the reason"):find("the reason", 1, true))
+		end)
+
+		it("leaves room for the filter bar only once one is registered", function()
+			local width, height = Window.ContentSize()
+			Window.RegisterFilterBar(nil, nil)
+			local width2, height2 = Window.ContentSize()
+			assert.are.equal(width, width2)
+			assert.are.equal(height - Window.FILTER_HEIGHT, height2)
+		end)
+
+		it("turns a colour of ns.Colors into 0-1 numbers", function()
+			local r, g, b, a = ns.ColorRGBA("win")
+			assert.are.equal(0x1e / 255, r)
+			assert.are.equal(1, g)
+			assert.are.equal(0, b)
+			assert.are.equal(1, a)
+			assert.are.same({ 1, 1, 1, 1 }, { ns.ColorRGBA("missing") })
+		end)
+	end)
+
+	describe("shell", function()
+		it("creates no frame until it is opened", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			assert.is_nil(root())
+			assert.is_false(Window.IsShown())
+		end)
+
+		it("toggles with /bgl show, which /bgl help lists", function()
+			start(store({}))
+			bgl("show")
+			assert.is_true(Window.IsShown())
+			assert.is_true(root():IsShown())
+			bgl("show")
+			assert.is_false(Window.IsShown())
+			bgl("help")
+			assert.truthy(table.concat(game.chat, "\n"):find("/bgl show:", 1, true))
+		end)
+
+		it("is movable, clamped and closed by its close button", function()
+			start(store({}))
+			local moved, clamped
+			game.setGlobal(
+				"CreateFrame",
+				(function(original)
+					return function(...)
+						local frame = original(...)
+						frame.SetMovable = function(_, value)
+							moved = value
+						end
+						frame.SetClampedToScreen = function(_, value)
+							clamped = value
+						end
+						return frame
+					end
+				end)(game.global("CreateFrame"))
+			)
+			Window.Show()
+			assert.is_true(moved)
+			assert.is_true(clamped)
+			local close
+			for _, frame in ipairs(game.frames) do
+				if frame.template == "UIPanelCloseButton" then
+					close = frame
+				end
+			end
+			assert.is_not_nil(close)
+			close.scripts.OnClick(close)
+			assert.is_false(Window.IsShown())
+		end)
+
+		it("shows one button per tab with its label", function()
+			start(store({}))
+			Window.Show()
+			local labels = texts(root(), false)
+			for _, key in ipairs(Window.TABS) do
+				local found = false
+				for _, text in ipairs(labels) do
+					found = found or text == Window.LABELS[key]
+				end
+				assert.is_true(found, key)
+			end
+			assert.are.equal("BG Ledger", labels[1])
+		end)
+
+		it("refuses a tab that is not one of Schema.VALID_TABS", function()
+			start(store({}))
+			assert.is_false(Window.RegisterTab("unknown", nil, nil))
+			assert.is_true(Window.RegisterTab("history", nil, nil))
+			assert.is_false(Window.Select("unknown"))
+		end)
+
+		it("builds a tab once and refreshes it on open, on tab change and on notify", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			local history = spyTab("history")
+			local summary = spyTab("summary")
+			Window.Show()
+			assert.are.equal(1, history.builds)
+			assert.are.equal(1, history.refreshes)
+			assert.are.equal(0, summary.builds)
+			assert.is_true(history.frame:IsVisible())
+			assert.are.equal(1, #history.ctx.matches)
+			assert.are.equal(1, #history.ctx.filtered)
+			assert.are.equal(5000, history.ctx.now)
+			assert.are.same({ Window.ContentSize() }, { history.ctx.width, history.ctx.height })
+
+			Window.Select("summary")
+			assert.are.equal(1, summary.builds)
+			assert.are.equal(1, summary.refreshes)
+			assert.is_false(history.frame:IsShown())
+			assert.is_true(summary.frame:IsVisible())
+
+			ns.Notify("matchesChanged")
+			assert.are.equal(2, summary.refreshes)
+			assert.are.equal(1, history.refreshes)
+
+			Window.Select("history")
+			assert.are.equal(1, history.builds)
+			assert.are.equal(2, history.refreshes)
+		end)
+
+		it("does not refresh while it is closed", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			local history = spyTab("history")
+			ns.Notify("matchesChanged")
+			Window.Show()
+			Window.Hide()
+			ns.Notify("matchesChanged")
+			assert.are.equal(1, history.refreshes)
+		end)
+
+		it("saves the tab and the position and restores them on open", function()
+			local db = store({})
+			start(db)
+			Window.Show()
+			Window.Select("charts")
+			assert.are.equal("charts", db.settings.window.tab)
+
+			local frame = root()
+			frame:ClearAllPoints()
+			frame:SetPoint("TOPLEFT", game.global("UIParent"), "BOTTOMLEFT", 120.4, 300.6)
+			frame.scripts.OnDragStop(frame)
+			assert.are.same(
+				{ point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = 120, y = 301, tab = "charts" },
+				db.settings.window
+			)
+
+			-- A /reload: the files load again on the same saved data.
+			for i = #game.frames, 1, -1 do
+				game.frames[i] = nil
+			end
+			start(db)
+			Window.Show()
+			assert.are.equal("charts", Window.Selected())
+			local point, relativeTo, relativePoint, x, y = root():GetPoint(1)
+			assert.are.same(
+				{ "TOPLEFT", game.global("UIParent"), "BOTTOMLEFT", 120, 301 },
+				{ point, relativeTo, relativePoint, x, y }
+			)
+		end)
+
+		it("falls back to the default position and tab on invalid settings", function()
+			local db = store({})
+			db.settings = { window = { point = "NOWHERE", x = "a", tab = "gone" } }
+			start(db)
+			Window.Show()
+			assert.are.equal("history", Window.Selected())
+			local point, _, relativePoint, x, y = root():GetPoint(1)
+			assert.are.same({ "CENTER", "CENTER", 0, 0 }, { point, relativePoint, x, y })
+		end)
+
+		it("shows the empty sentence on every tab when nothing is recorded", function()
+			start(store({}))
+			local history = spyTab("history")
+			Window.RegisterFilterBar(nil, nil)
+			Window.Show()
+			for _, key in ipairs(Window.TABS) do
+				Window.Select(key)
+				assert.truthy(visibleText():find(Window.EMPTY, 1, true), key)
+			end
+			assert.are.equal(0, history.builds)
+		end)
+
+		it("shows the match in progress in the title bar", function()
+			start(store({}, { map = "Arathi Basin" }))
+			Window.Show()
+			assert.truthy(visibleText():find("Recording: Arathi Basin", 1, true))
+			assert.truthy(visibleText():find(Window.EMPTY, 1, true))
+		end)
+
+		it("shows only the reason with unusable saved data", function()
+			start({ schemaVersion = 99 })
+			assert.is_string(ns.dbError)
+			local history = spyTab("history")
+			Window.RegisterFilterBar(nil, nil)
+			bgl("show")
+			assert.is_true(Window.IsShown())
+			local text = visibleText()
+			assert.truthy(text:find(ns.dbError, 1, true))
+			assert.is_nil(text:find("History", 1, true))
+			assert.are.equal(0, history.builds)
+			Window.Select("charts")
+			assert.are.equal(99, game.global("BGLedgerDB").schemaVersion)
+			assert.is_nil(game.global("BGLedgerDB").settings)
+		end)
+
+		it("uses the match filter and says when it keeps nothing", function()
+			start(store({ match("Warsong Gulch", "win"), match("Arathi Basin", "loss") }))
+			local history = spyTab("history")
+			local bar = { builds = 0, refreshes = 0 }
+			Window.RegisterFilterBar(function(frame)
+				bar.builds = bar.builds + 1
+				bar.frame = frame
+			end, function()
+				bar.refreshes = bar.refreshes + 1
+			end)
+			Window.SetMatchFilter(function(matches)
+				local out = {}
+				for _, m in ipairs(matches) do
+					if m.result == "loss" then
+						out[#out + 1] = m
+					end
+				end
+				return out
+			end)
+			Window.Show()
+			assert.are.equal(1, #history.ctx.filtered)
+			assert.are.equal("Arathi Basin", history.ctx.filtered[1].map)
+			assert.are.equal(1, #Window.GetFilteredMatches())
+			assert.are.equal(2, #Window.GetMatches())
+			assert.are.equal(1, bar.builds)
+			assert.is_true(bar.frame:IsVisible())
+
+			Window.SetMatchFilter(function()
+				return {}
+			end)
+			assert.truthy(visibleText():find(Window.NO_MATCH, 1, true))
+			assert.is_false(history.frame:IsShown())
+			assert.is_true(bar.frame:IsVisible())
+			assert.are.equal(2, bar.refreshes)
+
+			Window.SetMatchFilter(nil)
+			assert.are.equal(2, #history.ctx.filtered)
+		end)
+
+		it("keeps the shell working when a tab raises", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			Window.RegisterTab("history", nil, function()
+				error("tab bug")
+			end)
+			local summary = spyTab("summary")
+			Window.Show()
+			assert.are.equal(1, #game.errors)
+			Window.Select("summary")
+			assert.are.equal(1, summary.refreshes)
+		end)
+	end)
+
+	describe("notify", function()
+		it("runs every listener and reports one that raises", function()
+			start(nil)
+			local seen = {}
+			ns.Listen("test", function(_, value)
+				error("listener bug " .. value)
+			end)
+			ns.Listen("test", function(message, value)
+				seen[#seen + 1] = message .. value
+			end)
+			assert.has_no.errors(function()
+				ns.Notify("test", 1)
+				ns.Notify("nobody listens")
+			end)
+			assert.are.same({ "test1" }, seen)
+			assert.are.equal(1, #game.errors)
+		end)
+	end)
+end)
