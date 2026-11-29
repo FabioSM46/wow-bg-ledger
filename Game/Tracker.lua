@@ -92,7 +92,7 @@ local function charStore()
 	if ns.db == nil then
 		return nil
 	end
-	local key = Schema.CharKey(safe(UnitName, "player"), safe(GetRealmName))
+	local key = ns.CurrentCharKey()
 	if key == nil then
 		return nil
 	end
@@ -189,11 +189,10 @@ end
 -- the player "Name-Realm".
 local function ownScore()
 	local rows = number(safe(GetNumBattlefieldScores))
-	local me = nonEmpty(safe(UnitName, "player"))
+	local me, realm = ns.CurrentCharacter()
 	if rows == nil or me == nil then
 		return nil
 	end
-	local realm = nonEmpty(safe(GetRealmName))
 	local full = realm and (me .. "-" .. realm) or nil
 	for i = 1, rows do
 		local name, killingBlows, honorableKills, deaths = safe(GetBattlefieldScore, i)

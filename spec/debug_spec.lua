@@ -16,7 +16,10 @@ describe("/bgl debug", function()
 		"GetNumBattlefieldScores",
 		"GetPVPLifetimeStats",
 		"GetPVPSessionStats",
+		"GetNormalizedRealmName",
+		"GetRealmName",
 		"IsInInstance",
+		"UnitFullName",
 		"UnitName",
 	}
 
@@ -278,6 +281,29 @@ describe("/bgl debug", function()
 			assert.truthy(chatContains("1 of 2 currency list entries match 'honor'"))
 			assert.truthy(chatContains("GetPVPSessionStats (3, 40)"))
 			assert.truthy(chatContains("CreateLine: present, CreateTexture: present"))
+		end)
+
+		it("prints the character key and the realm source that answered", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.setGlobal("UnitName", function()
+				return "Me"
+			end)
+			game.setGlobal("GetRealmName", function()
+				return ""
+			end)
+			bgl("debug dump")
+			assert.truthy(chatContains('character: key "Me" (realm source: none)'))
+			game.setGlobal("UnitFullName", function()
+				return "Me", "SomeRealm"
+			end)
+			bgl("debug dump")
+			assert.truthy(chatContains('character: key "Me-SomeRealm" (realm source: UnitFullName)'))
+		end)
+
+		it("prints no key while the game names no character", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("debug dump")
+			assert.truthy(chatContains("character: key nil (realm source: none)"))
 		end)
 
 		it("reports a scoreboard reader that raises as error, not present", function()

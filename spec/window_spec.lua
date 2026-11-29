@@ -414,6 +414,14 @@ describe("Window", function()
 			assert.are.equal(4, tabRefreshes)
 		end)
 
+		it("finds the character when the client reports an empty realm name", function()
+			game.setGlobal("GetRealmName", function()
+				return ""
+			end)
+			start({ schemaVersion = 2, chars = { Tester = { matches = { match("Warsong Gulch", "win") } } } })
+			assert.are.equal(1, #Window.GetMatches())
+		end)
+
 		it("shows no match in progress and no match with unusable but readable saved data", function()
 			start({ schemaVersion = 99, chars = { [KEY] = { matches = { match("A", "win") }, open = { map = "B" } } } })
 			Window.Show()

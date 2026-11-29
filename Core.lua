@@ -95,3 +95,72 @@ ns.On("ADDON_LOADED", function(_, loaded)
 	BGLedgerDB = db
 	ns.db = db
 end)
+
+-- The current character, read in one place for the tracker, the debug dump and the views.
+-- Every source is guarded: any of them may be missing, raise or report "" on WoW Forever,
+-- where GetRealmName() answers "" (issue #37). The realm is the first non-empty answer of
+-- the sources below, in order; without one the key is the name alone (Logic/Schema.lua,
+-- Schema.CharKey).
+local function guarded(fn, ...)
+	if type(fn) ~= "function" then
+		return nil
+	end
+	local function results(ok, ...)
+		if not ok then
+			return nil
+		end
+		return ...
+	end
+	return results(pcall(fn, ...))
+end
+
+local function nonEmpty(value)
+	if type(value) == "string" and value ~= "" then
+		return value
+	end
+	return nil
+end
+
+local REALM_SOURCES = {
+	{
+		"GetRealmName",
+		function()
+			return guarded(GetRealmName)
+		end,
+	},
+	{
+		"GetNormalizedRealmName",
+		function()
+			return guarded(GetNormalizedRealmName)
+		end,
+	},
+	{
+		"UnitFullName",
+		function()
+			local _, realm = guarded(UnitFullName, "player")
+			return realm
+		end,
+	},
+}
+
+-- Returns name, realm, source: the player's name (nil during a loading screen), the realm
+-- (nil when no source names one) and the name of the source that answered, or "none".
+function ns.CurrentCharacter()
+	local name = nonEmpty(guarded(UnitName, "player"))
+	for _, source in ipairs(REALM_SOURCES) do
+		local realm = nonEmpty(source[2]())
+		if realm ~= nil then
+			return name, realm, source[1]
+		end
+	end
+	return name, nil, "none"
+end
+
+-- Returns key, source: the key of the current character in db.chars ("Name-Realm", or
+-- "Name" when no realm source answers; nil without a name) and the realm source.
+function ns.CurrentCharKey()
+	local name, realm, source = ns.CurrentCharacter()
+	local schema = ns.Schema
+	local key = schema ~= nil and schema.CharKey(name, realm) or nil
+	return key, source
+end

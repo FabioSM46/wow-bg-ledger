@@ -56,7 +56,9 @@ zip with a single `BGLedger/` folder.
 
 The addon saves a single account-wide `BGLedgerDB` (`## SavedVariables`, not
 `SavedVariablesPerCharacter`). Matches are kept per character under `chars["Name-Realm"]`
-(`Schema.CharKey`), next to the account-wide `settings`. Account-wide totals (v0.4) read every
+(`Schema.CharKey`), next to the account-wide `settings`. A client that reports no realm name
+(WoW Forever: `GetRealmName()` returns `""`, issue #37) keys the character by its name alone;
+`ns.CurrentCharKey()` in `Core.lua` is the one place that reads the name and the realm. Account-wide totals (v0.4) read every
 character from the same table, so they need no migration. The store carries `schemaVersion`;
 `Logic/Schema.lua` holds the shape, the defaults and the migration chain.
 

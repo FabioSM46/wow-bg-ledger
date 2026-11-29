@@ -132,4 +132,88 @@ describe("Core and Slash", function()
 			assert.truthy(game.chat[1]:find("debug", 1, true))
 		end)
 	end)
+
+	describe("ns.CurrentCharKey", function()
+		local SOURCES = { "UnitName", "GetRealmName", "GetNormalizedRealmName", "UnitFullName" }
+
+		local function answer(name, ...)
+			local values = { n = select("#", ...), ... }
+			game.setGlobal(name, function()
+				return unpack(values, 1, values.n)
+			end)
+		end
+
+		local function raise(name)
+			game.setGlobal(name, function()
+				error("boom")
+			end)
+		end
+
+		before_each(function()
+			for _, name in ipairs(SOURCES) do
+				game.setGlobal(name, nil)
+			end
+			answer("UnitName", "Tester")
+		end)
+
+		after_each(function()
+			for _, name in ipairs(SOURCES) do
+				game.setGlobal(name, nil)
+			end
+		end)
+
+		it("joins the name and GetRealmName when it answers", function()
+			answer("GetRealmName", "Realm")
+			answer("GetNormalizedRealmName", "Other")
+			assert.are.same({ "Tester-Realm", "GetRealmName" }, { ns.CurrentCharKey() })
+		end)
+
+		it("falls back to GetNormalizedRealmName when GetRealmName is empty", function()
+			answer("GetRealmName", "")
+			answer("GetNormalizedRealmName", "NormalRealm")
+			answer("UnitFullName", "Tester", "FullRealm")
+			assert.are.same({ "Tester-NormalRealm", "GetNormalizedRealmName" }, { ns.CurrentCharKey() })
+		end)
+
+		it("falls back to the realm of UnitFullName when the others are empty, missing or raise", function()
+			raise("GetRealmName")
+			answer("GetNormalizedRealmName", "")
+			answer("UnitFullName", "Tester", "FullRealm")
+			assert.are.same({ "Tester-FullRealm", "UnitFullName" }, { ns.CurrentCharKey() })
+			game.setGlobal("GetRealmName", nil)
+			game.setGlobal("GetNormalizedRealmName", nil)
+			assert.are.same({ "Tester-FullRealm", "UnitFullName" }, { ns.CurrentCharKey() })
+		end)
+
+		it("is the name alone when no source names a realm", function()
+			answer("GetRealmName", "")
+			answer("GetNormalizedRealmName", "")
+			answer("UnitFullName", "Tester", "")
+			assert.are.same({ "Tester", "none" }, { ns.CurrentCharKey() })
+			raise("GetRealmName")
+			raise("GetNormalizedRealmName")
+			raise("UnitFullName")
+			assert.are.same({ "Tester", "none" }, { ns.CurrentCharKey() })
+			for _, name in ipairs({ "GetRealmName", "GetNormalizedRealmName", "UnitFullName" }) do
+				game.setGlobal(name, nil)
+			end
+			assert.are.same({ "Tester", "none" }, { ns.CurrentCharKey() })
+		end)
+
+		it("is nil while the game names no character", function()
+			answer("GetRealmName", "Realm")
+			answer("UnitName", nil)
+			assert.is_nil((ns.CurrentCharKey()))
+			answer("UnitName", "")
+			assert.is_nil((ns.CurrentCharKey()))
+			raise("UnitName")
+			assert.is_nil((ns.CurrentCharKey()))
+		end)
+
+		it("gives the name and realm to the tracker's cross-realm scoreboard name", function()
+			answer("GetRealmName", "")
+			answer("UnitFullName", "Tester", "FullRealm")
+			assert.are.same({ "Tester", "FullRealm", "UnitFullName" }, { ns.CurrentCharacter() })
+		end)
+	end)
 end)
