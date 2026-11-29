@@ -4,7 +4,7 @@ describe("Schema", function()
 	local Schema
 
 	before_each(function()
-		Schema = helper.load("Logic/Schema.lua").Schema
+		Schema = helper.load({ "Logic/Result.lua", "Logic/Schema.lua" }).Schema
 	end)
 
 	local function v1Store()
@@ -47,6 +47,25 @@ describe("Schema", function()
 			local a, b = Schema.Defaults(), Schema.Defaults()
 			assert.are_not.equal(a, b)
 			assert.are_not.equal(a.settings.marks, b.settings.marks)
+		end)
+
+		it("takes the marks from Result.DEFAULT_MARKS without sharing the table", function()
+			local ns = helper.load({ "Logic/Result.lua", "Logic/Schema.lua" })
+			local defaults = ns.Schema.Defaults()
+			assert.are.same(ns.Result.DEFAULT_MARKS, defaults.settings.marks)
+			assert.are_not.equal(ns.Result.DEFAULT_MARKS, defaults.settings.marks)
+
+			defaults.settings.marks.win = 10
+			assert.are.equal(3, ns.Result.DEFAULT_MARKS.win)
+
+			ns.Result.DEFAULT_MARKS.win = 5
+			assert.are.equal(5, ns.Schema.Defaults().settings.marks.win)
+		end)
+
+		it("refuses to load before Logic/Result.lua", function()
+			assert.has_error(function()
+				helper.load("Logic/Schema.lua")
+			end)
 		end)
 	end)
 
