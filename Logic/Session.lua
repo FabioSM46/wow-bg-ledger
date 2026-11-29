@@ -30,6 +30,11 @@ ns.Session = Session
 
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Session.lua")
 
+-- Seconds after the end of a match during which entering the same battleground again is
+-- the player still inside the finished instance (a /reload before the game ports them
+-- out, about two minutes), not a new match.
+Session.REENTER_WINDOW = 150
+
 local function number(value)
 	-- value == value rejects NaN.
 	if type(value) == "number" and value == value then
@@ -60,10 +65,14 @@ local function elapsed(match, now)
 	return now - startedAt
 end
 
--- The same battleground: same map and same instance ID. When neither side has an
--- instance ID (issue #3: it may not be usable on WoW Forever) the map alone decides.
+-- The same battleground: same map, and the same instance ID when both sides have one.
+-- The map is required and the instance ID optional (issue #3: it may not be usable on
+-- WoW Forever): when either side lacks it, the map alone decides.
 local function sameBattleground(match, map, instanceId)
-	return match.map == map and match.instanceId == instanceId
+	if match.map ~= map then
+		return false
+	end
+	return match.instanceId == nil or instanceId == nil or match.instanceId == instanceId
 end
 
 local function copyScore(score)
@@ -97,9 +106,9 @@ end
 --   "opened", match            no match was open: a new one was opened
 --   "continued", match         the open match is this battleground (a rejoin or a /reload)
 --   "opened", match, previous  a different battleground was open: it was closed as left
---   nil                        nothing changed (no map, no instance ID, no time, bad store)
--- When the snapshot has no instance ID it can only continue an open match on the same map
--- that has no instance ID either; it never opens or closes anything.
+--   nil                        nothing changed: no map, no time, a bad store, or the
+--                              battleground of the match that just ended (REENTER_WINDOW)
+-- The map is required, the instance ID optional (see sameBattleground).
 function Session.OnEnterBattleground(store, snap)
 	if not validStore(store) or type(snap) ~= "table" then
 		return nil
@@ -108,20 +117,36 @@ function Session.OnEnterBattleground(store, snap)
 	if type(map) ~= "string" or map == "" then
 		return nil
 	end
-	local instanceId = snap.instanceId
+	local instanceId = number(snap.instanceId)
 	local now = number(snap.now)
 
 	local open = openMatch(store)
 	if open ~= nil and sameBattleground(open, map, instanceId) then
-		-- startedAt and honorBefore are kept; only a faction unknown so far is filled in.
+		-- startedAt and honorBefore are kept; only a faction or an instance ID unknown so
+		-- far is filled in.
 		if open.faction == nil and type(snap.faction) == "string" then
 			open.faction = snap.faction
+		end
+		if open.instanceId == nil then
+			open.instanceId = instanceId
 		end
 		return "continued", open
 	end
 
-	if instanceId == nil or now == nil then
+	if now == nil then
 		return nil
+	end
+
+	-- A /reload inside a battleground that already ended must not open a second match.
+	-- Only a match closed by its end counts: after an early leave the player is outside.
+	if open == nil then
+		local last = store.matches[#store.matches]
+		if type(last) == "table" and last.result ~= "left" and sameBattleground(last, map, instanceId) then
+			local endedAt = number(last.endedAt)
+			if endedAt ~= nil and now >= endedAt and now - endedAt <= Session.REENTER_WINDOW then
+				return nil
+			end
+		end
 	end
 
 	local previous
@@ -143,6 +168,7 @@ end
 
 -- The game reported a winner.
 --   snap = { winnerRaw, now, runTime, honor, score }
+-- winnerRaw is the number the game reports; any other value is read as no winner.
 -- runTime is the match length in seconds as the game reports it (the caller converts it);
 -- without it the duration is now - startedAt.
 -- Returns "closed", match, or nil when no match is open or the result cannot be
@@ -156,7 +182,8 @@ function Session.OnMatchEnd(store, snap)
 	if open == nil or now == nil then
 		return nil
 	end
-	local result = Result.Classify(snap.winnerRaw, open.faction, false)
+	local winnerRaw = number(snap.winnerRaw)
+	local result = Result.Classify(winnerRaw, open.faction, false)
 	if result == nil then
 		return nil
 	end
@@ -168,7 +195,7 @@ function Session.OnMatchEnd(store, snap)
 
 	open.endedAt = now
 	open.duration = runTime or elapsed(open, now)
-	open.winnerRaw = snap.winnerRaw
+	open.winnerRaw = winnerRaw
 	open.result = result
 	open.honorAfter = number(snap.honor)
 	open.score = copyScore(snap.score)

@@ -124,15 +124,88 @@ describe("Session", function()
 			assert.are.same(before, store)
 		end)
 
-		it("does not open or close anything without an instance ID", function()
-			assert.is_nil(Session.OnEnterBattleground(store, { map = "Warsong Gulch", now = 1000 }))
-			assert.is_nil(store.open)
+		it("opens a match without an instance ID", function()
+			local action, match = Session.OnEnterBattleground(store, enter({ instanceId = NONE }))
+			assert.are.equal("opened", action)
+			assert.are.equal(match, store.open)
+			assert.are.equal("Warsong Gulch", match.map)
+			assert.is_nil(match.instanceId)
+			assert.are.equal(1000, match.startedAt)
+		end)
 
+		it("continues when either side lacks the instance ID", function()
 			Session.OnEnterBattleground(store, enter())
-			local before = helper.copy(store)
-			assert.is_nil(Session.OnEnterBattleground(store, { map = "Arathi Basin", now = 2000 }))
-			assert.is_nil(Session.OnEnterBattleground(store, { map = "Warsong Gulch", now = 2000 }))
-			assert.are.same(before, store)
+			assert.are.equal("continued", Session.OnEnterBattleground(store, enter({ instanceId = NONE })))
+			assert.are.equal(7, store.open.instanceId)
+
+			store = { matches = {} }
+			Session.OnEnterBattleground(store, enter({ instanceId = NONE }))
+			assert.are.equal("continued", Session.OnEnterBattleground(store, enter({ now = 1100 })))
+			assert.are.equal(7, store.open.instanceId)
+			assert.are.equal(1000, store.open.startedAt)
+			assert.are.same({}, store.matches)
+		end)
+
+		it("closes a different map as left even without instance IDs", function()
+			Session.OnEnterBattleground(store, enter({ instanceId = NONE }))
+			local action, _, previous =
+				Session.OnEnterBattleground(store, enter({ map = "Arathi Basin", instanceId = NONE, now = 1500 }))
+			assert.are.equal("opened", action)
+			assert.are.equal("left", previous.result)
+			assert.are.equal("Arathi Basin", store.open.map)
+			assert.is_nil(store.open.instanceId)
+		end)
+
+		it("reads an instance ID that is not a number as missing", function()
+			for _, bad in ipairs({ false, "7", {} }) do
+				store = { matches = {} }
+				Session.OnEnterBattleground(store, enter({ instanceId = bad }))
+				assert.is_nil(store.open.instanceId)
+			end
+			-- false must not make two enters with a bad instance ID look like a stored key.
+			store = { matches = {} }
+			Session.OnEnterBattleground(store, enter())
+			assert.are.equal("continued", Session.OnEnterBattleground(store, enter({ instanceId = false })))
+			assert.are.equal(7, store.open.instanceId)
+		end)
+
+		describe("after the end of a match", function()
+			before_each(function()
+				Session.OnEnterBattleground(store, enter())
+				Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000 })
+			end)
+
+			it("does not reopen the battleground that just ended", function()
+				local before = helper.copy(store)
+				assert.is_nil(Session.OnEnterBattleground(store, enter({ now = 2030 })))
+				assert.is_nil(Session.OnEnterBattleground(store, enter({ now = 2000 + Session.REENTER_WINDOW })))
+				assert.is_nil(Session.OnEnterBattleground(store, enter({ instanceId = NONE, now = 2030 })))
+				assert.are.same(before, store)
+				-- And the queue slot going away afterwards records nothing more.
+				assert.is_nil(Session.OnQueueSlotGone(store, { now = 2100 }))
+				assert.are.equal(1, #store.matches)
+			end)
+
+			it("opens a new match once the window is over", function()
+				local action = Session.OnEnterBattleground(store, enter({ now = 2001 + Session.REENTER_WINDOW }))
+				assert.are.equal("opened", action)
+			end)
+
+			it("opens a different battleground at once", function()
+				assert.are.equal("opened", Session.OnEnterBattleground(store, enter({ instanceId = 8, now = 2010 })))
+				store.open = nil
+				assert.are.equal(
+					"opened",
+					Session.OnEnterBattleground(store, enter({ map = "Arathi Basin", now = 2010 }))
+				)
+			end)
+
+			it("opens again after a match closed as left", function()
+				store = { matches = {} }
+				Session.OnEnterBattleground(store, enter())
+				Session.OnQueueSlotGone(store, { now = 1200 })
+				assert.are.equal("opened", Session.OnEnterBattleground(store, enter({ now = 1210 })))
+			end)
 		end)
 
 		it("does not open without a time", function()
@@ -244,6 +317,15 @@ describe("Session", function()
 			store.open.faction = nil
 			before = helper.copy(store)
 			assert.is_nil(Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000 }))
+			assert.are.same(before, store)
+		end)
+
+		it("reads a winner that is not a number as no winner", function()
+			Session.OnEnterBattleground(store, enter())
+			local before = helper.copy(store)
+			for _, bad in ipairs({ "0", false, {} }) do
+				assert.is_nil(Session.OnMatchEnd(store, { winnerRaw = bad, now = 2000 }))
+			end
 			assert.are.same(before, store)
 		end)
 
