@@ -371,6 +371,135 @@ describe("match tracker", function()
 		assert.are.equal(1, #char().matches)
 	end)
 
+	it("does not open a second match on a /reload after the end, however late", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester", 1, 1, 1 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		bg.now = 1000 + 600
+		reload()
+		game.fire("PLAYER_ENTERING_WORLD")
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		assert.is_nil(char().open)
+		assert.are.equal(1, #char().matches)
+	end)
+
+	describe("back-to-back matches on the same map (issue #43)", function()
+		-- WoW Forever: the third return of GetBattlefieldStatus is 0, so no instance ID.
+		before_each(function()
+			bg.map, bg.instanceId = "Alterac Valley", 0
+		end)
+
+		local function playToTheEnd(winnerRaw, endAt, honorAfter)
+			bg.now, bg.winner, bg.honor = endAt, winnerRaw, honorAfter
+			bg.scores = { { "Tester", 1, 2, 3 } }
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		end
+
+		it("records a new match entered 30 seconds after the previous one ended", function()
+			enterBattleground()
+			playToTheEnd(1, 2000, 800)
+			assert.are.equal(1, #char().matches)
+			bg.now = 2010
+			portOut()
+			bg.now = 2030
+			enterBattleground()
+			local open = char().open
+			assert.is_not_nil(open)
+			assert.are.equal(2030, open.startedAt)
+			assert.are.equal(800, open.honorBefore)
+			playToTheEnd(0, 3000, 1200)
+			local matches = char().matches
+			assert.are.equal(2, #matches)
+			assert.are.same({ "loss", "win" }, { matches[1].result, matches[2].result })
+			assert.are.same({ 1000, 2030 }, { matches[1].startedAt, matches[2].startedAt })
+			assert.are.same({ 800, 1200 }, { matches[1].honorAfter, matches[2].honorAfter })
+			assert.is_nil(char().open)
+		end)
+
+		it("records a new match when no port-out was seen between the two", function()
+			enterBattleground()
+			playToTheEnd(1, 2000, 800)
+			-- The next instance: the winner is gone, the slot active on the same map.
+			bg.now, bg.winner, bg.scores = 2030, nil, {}
+			game.fire("PLAYER_ENTERING_WORLD")
+			assert.are.equal(2030, char().open.startedAt)
+			assert.are.equal(1, #char().matches)
+		end)
+
+		it("records the finished match before opening the next one when its scoreboard never arrived", function()
+			enterBattleground()
+			bg.now, bg.winner, bg.runTimeMs = 2000, 1, 900000
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+			assert.is_not_nil(char().open)
+			-- Straight into the next match before SCORE_WAIT runs out.
+			bg.now, bg.winner, bg.runTimeMs, bg.honor = 2003, nil, 3000, 800
+			bg.scores = { { "Tester", 0, 0, 0 } }
+			game.fire("PLAYER_ENTERING_WORLD")
+			local matches = char().matches
+			assert.are.equal(1, #matches)
+			local first = matches[1]
+			assert.are.equal("loss", first.result)
+			assert.are.equal(1000, first.startedAt)
+			-- Not the next instance's run time or scoreboard.
+			assert.are.equal(1003, first.duration)
+			assert.is_nil(first.score)
+			assert.are.equal(800, first.honorAfter)
+			local open = char().open
+			assert.is_not_nil(open)
+			assert.are.equal(2003, open.startedAt)
+			assert.are.equal(800, open.honorBefore)
+			-- The pending timer of the first match leaves the new one alone.
+			runTimers()
+			assert.are.equal(open, char().open)
+			assert.are.equal(1, #char().matches)
+		end)
+
+		it("opens nothing in a finished battleground whose slot status is not active", function()
+			enterBattleground()
+			playToTheEnd(1, 2000, 800)
+			for _, status in ipairs({ "complete", "error", "queued", "confirm" }) do
+				bg.status, bg.winner, bg.instanceName = status, nil, "Alterac Valley"
+				game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+				game.fire("PLAYER_ENTERING_WORLD")
+				assert.is_nil(char().open)
+			end
+			assert.are.equal(1, #char().matches)
+		end)
+
+		it("tells Session the battleground ended when filling the faction at the end", function()
+			local snaps = {}
+			local original = ns.Session.OnEnterBattleground
+			ns.Session.OnEnterBattleground = function(store, snap)
+				snaps[#snaps + 1] = snap
+				return original(store, snap)
+			end
+			bg.faction = nil
+			enterBattleground()
+			assert.is_nil(char().open.faction)
+			assert.is_false(snaps[#snaps].ended)
+			bg.faction, bg.now, bg.winner = "Horde", 2000, 0
+			bg.scores = { { "Tester", 1, 2, 3 } }
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+			assert.is_true(snaps[#snaps].ended)
+			assert.are.equal(1, #char().matches)
+			assert.are.equal("win", char().matches[1].result)
+			assert.is_nil(char().open)
+		end)
+
+		it("opens nothing while porting out of a finished match with no active slot", function()
+			enterBattleground()
+			playToTheEnd(1, 2000, 800)
+			-- Still inside the instance, the slot already gone and the winner cleared.
+			bg.now, bg.status, bg.winner, bg.instanceName = 2010, nil, nil, "Alterac Valley"
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+			assert.is_nil(char().open)
+			portOut()
+			assert.is_nil(char().open)
+			assert.are.equal(1, #char().matches)
+		end)
+	end)
+
 	it("closes the match as left when the player ports out before the end", function()
 		enterBattleground()
 		bg.now, bg.honor = 1300, 520

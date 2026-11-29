@@ -10,6 +10,14 @@
 -- only by the end of the match, by entering a different battleground, or when no queue
 -- slot shows it as active any more.
 --
+-- A battleground that already ended (a /reload inside it before the game ports the player
+-- out) never opens a match: the caller says so with snap.ended, read from the game's
+-- winner (Game/Tracker.lua also routes such a battleground to the end of the match before
+-- it ever asks to enter it). Neither the map nor the time can tell it apart from a new
+-- match on the same map entered right after the previous one (issue #43): without an
+-- instance ID (WoW Forever) the two look the same, and the next queue can pop within
+-- seconds.
+--
 -- Every function returns what it did ("opened", "continued", "closed", "updated") or nil
 -- when it changed nothing, so the caller can log it in debug mode. Snapshots are
 -- untrusted input: a field of the wrong type is read as missing, and a missing value is
@@ -29,11 +37,6 @@ local Session = {}
 ns.Session = Session
 
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Session.lua")
-
--- Seconds after the end of a match during which entering the same battleground again is
--- the player still inside the finished instance (a /reload before the game ports them
--- out, about two minutes), not a new match.
-Session.REENTER_WINDOW = 150
 
 local function number(value)
 	-- value == value rejects NaN.
@@ -101,13 +104,15 @@ local function closeAsLeft(store, match, now)
 end
 
 -- Entering a battleground instance.
---   snap = { map, instanceId, faction, now, honor }
+--   snap = { map, instanceId, faction, now, honor, ended }
+-- ended is true when the game already reports a winner for this battleground; any other
+-- value is read as a battleground still in play.
 -- Returns:
 --   "opened", match            no match was open: a new one was opened
 --   "continued", match         the open match is this battleground (a rejoin or a /reload)
 --   "opened", match, previous  a different battleground was open: it was closed as left
---   nil                        nothing changed: no map, no time, a bad store, or the
---                              battleground of the match that just ended (REENTER_WINDOW)
+--   nil                        nothing changed: no map, no time, a bad store, or no match
+--                              open and the battleground already ended (snap.ended)
 -- The map is required, the instance ID optional (see sameBattleground).
 function Session.OnEnterBattleground(store, snap)
 	if not validStore(store) or type(snap) ~= "table" then
@@ -138,15 +143,8 @@ function Session.OnEnterBattleground(store, snap)
 	end
 
 	-- A /reload inside a battleground that already ended must not open a second match.
-	-- Only a match closed by its end counts: after an early leave the player is outside.
-	if open == nil then
-		local last = store.matches[#store.matches]
-		if type(last) == "table" and last.result ~= "left" and sameBattleground(last, map, instanceId) then
-			local endedAt = number(last.endedAt)
-			if endedAt ~= nil and now >= endedAt and now - endedAt <= Session.REENTER_WINDOW then
-				return nil
-			end
-		end
+	if open == nil and snap.ended == true then
+		return nil
 	end
 
 	local previous

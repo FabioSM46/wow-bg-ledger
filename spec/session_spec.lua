@@ -175,20 +175,61 @@ describe("Session", function()
 				Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000 })
 			end)
 
-			it("does not reopen the battleground that just ended", function()
+			it("does not reopen a battleground that already ended", function()
 				local before = helper.copy(store)
-				assert.is_nil(Session.OnEnterBattleground(store, enter({ now = 2030 })))
-				assert.is_nil(Session.OnEnterBattleground(store, enter({ now = 2000 + Session.REENTER_WINDOW })))
-				assert.is_nil(Session.OnEnterBattleground(store, enter({ instanceId = NONE, now = 2030 })))
+				assert.is_nil(Session.OnEnterBattleground(store, enter({ now = 2030, ended = true })))
+				assert.is_nil(
+					Session.OnEnterBattleground(store, enter({ instanceId = NONE, now = 2030, ended = true }))
+				)
+				-- However long after the end: the game's winner decides, not the clock.
+				assert.is_nil(Session.OnEnterBattleground(store, enter({ now = 9000, ended = true })))
 				assert.are.same(before, store)
 				-- And the queue slot going away afterwards records nothing more.
 				assert.is_nil(Session.OnQueueSlotGone(store, { now = 2100 }))
 				assert.are.equal(1, #store.matches)
 			end)
 
-			it("opens a new match once the window is over", function()
-				local action = Session.OnEnterBattleground(store, enter({ now = 2001 + Session.REENTER_WINDOW }))
+			it("opens a new match on the same map right after the end (issue #43)", function()
+				local action, match =
+					Session.OnEnterBattleground(store, enter({ instanceId = NONE, now = 2030, honor = 700 }))
 				assert.are.equal("opened", action)
+				assert.are.equal(match, store.open)
+				assert.are.equal(2030, match.startedAt)
+				assert.are.equal(700, match.honorBefore)
+				-- The finished match is untouched.
+				assert.are.equal(1, #store.matches)
+				assert.are.equal(2000, store.matches[1].endedAt)
+				assert.are.equal("win", store.matches[1].result)
+			end)
+
+			it("opens a new match on the same map at the very second of the end", function()
+				assert.are.equal("opened", Session.OnEnterBattleground(store, enter({ now = 2000 })))
+			end)
+
+			it("reads an ended flag that is not true as a battleground in play", function()
+				for _, flag in ipairs({ false, "yes", 1, {} }) do
+					local s = helper.copy(store)
+					assert.are.equal("opened", Session.OnEnterBattleground(s, enter({ now = 2030, ended = flag })))
+				end
+			end)
+
+			it("records back-to-back matches on the same map as separate entries", function()
+				Session.OnEnterBattleground(store, enter({ instanceId = NONE, now = 2030 }))
+				Session.OnMatchEnd(store, { winnerRaw = 1, now = 3000 })
+				Session.OnEnterBattleground(store, enter({ instanceId = NONE, now = 3020 }))
+				Session.OnMatchEnd(store, { winnerRaw = 0, now = 4000 })
+				assert.are.equal(3, #store.matches)
+				assert.are.same({ 1000, 2030, 3020 }, {
+					store.matches[1].startedAt,
+					store.matches[2].startedAt,
+					store.matches[3].startedAt,
+				})
+				assert.are.same({ "win", "loss", "win" }, {
+					store.matches[1].result,
+					store.matches[2].result,
+					store.matches[3].result,
+				})
+				assert.is_nil(store.open)
 			end)
 
 			it("opens a different battleground at once", function()
@@ -198,6 +239,18 @@ describe("Session", function()
 					"opened",
 					Session.OnEnterBattleground(store, enter({ map = "Arathi Basin", now = 2010 }))
 				)
+			end)
+
+			it("still continues an open match on a rejoin", function()
+				Session.OnEnterBattleground(store, enter({ now = 2030 }))
+				local open = store.open
+				local action, match = Session.OnEnterBattleground(store, enter({ now = 2200 }))
+				assert.are.equal("continued", action)
+				assert.are.equal(open, match)
+				assert.are.equal(2030, store.open.startedAt)
+				-- A winner already set for the open match continues it too (the faction fill).
+				assert.are.equal("continued", Session.OnEnterBattleground(store, enter({ now = 2300, ended = true })))
+				assert.are.equal(1, #store.matches)
 			end)
 
 			it("opens again after a match closed as left", function()

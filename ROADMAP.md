@@ -64,7 +64,8 @@ Alterac Valley matches:
   reliable, but the third return is `0`, not an instance ID. Rejoin detection falls back to the
   map alone (the provisional rule in `Logic/Session.lua`). Limitation: with the map alone, two
   matches on the same map cannot be told apart, so the open entry is matched by map plus the
-  queue slot state and the re-enter window, never proven to be the same match.
+  queue slot state, never proven to be the same match. A new entry is never opened inside a
+  battleground that already has a winner (issue #43).
 - `GetBattlefieldWinner()` returns `nil` during the match and `1` after an Alliance win, so `1` =
   Alliance as expected, and `0` after a Horde win, so `0` = Horde. The value for a draw is still
   unknown. `Logic/Result.lua` maps the winner through an explicit table (`0` Horde, `1` Alliance;
@@ -133,8 +134,10 @@ WoW has no built-in chart widget, so the addon draws its own:
 ## Open questions
 
 - What does `GetBattlefieldWinner()` return for a draw on WoW Forever? Verify with `/bgl debug`.
-- How long does the client keep the player in a finished battleground? The re-enter window in
-  `Logic/Session.lua` (`REENTER_WINDOW`, 150 s, about 2.5 minutes) is a guess, unverified.
+- Does `GetBattlefieldWinner()` stay non-nil inside a finished battleground until the player is
+  out of it, `/reload` included? A finished battleground is told from a new one on the same map
+  by the winner alone (issue #43: the old 150 s re-enter window dropped back-to-back Alterac
+  Valley matches), and a new entry also needs an active queue slot.
 - Without an instance ID, how often does map-only rejoin detection attach an entry to the wrong
   match (for example two Alterac Valley matches in a row)?
 
