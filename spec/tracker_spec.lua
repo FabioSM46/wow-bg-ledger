@@ -1,0 +1,349 @@
+local helper = require("spec.helper")
+
+-- Game/Tracker.lua against a stubbed battleground: the game state lives in `bg`, every
+-- API below reads it, and C_Timer.After queues its callbacks until a test runs them.
+describe("match tracker", function()
+	local FILES = {
+		"Core.lua",
+		"Logic/Result.lua",
+		"Logic/Stats.lua",
+		"Logic/Session.lua",
+		"Logic/Schema.lua",
+		"Game/Slash.lua",
+		"Game/Debug.lua",
+		"Game/Tracker.lua",
+	}
+	local API = {
+		"C_CurrencyInfo",
+		"C_Timer",
+		"GetBattlefieldInstanceRunTime",
+		"GetBattlefieldScore",
+		"GetBattlefieldStatus",
+		"GetBattlefieldWinner",
+		"GetHonorCurrency",
+		"GetMaxBattlefieldID",
+		"GetNumBattlefieldScores",
+		"GetRealmName",
+		"IsInInstance",
+		"RequestBattlefieldScoreData",
+		"UnitFactionGroup",
+		"UnitName",
+		"time",
+	}
+	local KEY = "Tester-Realm"
+	local game, ns, bg, timers
+
+	local function install()
+		game.setGlobal("UnitName", function()
+			return bg.name
+		end)
+		game.setGlobal("GetRealmName", function()
+			return bg.realm
+		end)
+		game.setGlobal("UnitFactionGroup", function()
+			return bg.faction
+		end)
+		game.setGlobal("time", function()
+			return bg.now
+		end)
+		game.setGlobal("IsInInstance", function()
+			return bg.instance ~= nil, bg.instance or "none"
+		end)
+		game.setGlobal("GetMaxBattlefieldID", function()
+			return 2
+		end)
+		game.setGlobal("GetBattlefieldStatus", function(i)
+			if i == 1 and bg.status ~= nil then
+				return bg.status, bg.map, bg.instanceId
+			end
+			return "none"
+		end)
+		game.setGlobal("GetBattlefieldWinner", function()
+			return bg.winner
+		end)
+		game.setGlobal("GetBattlefieldInstanceRunTime", function()
+			return bg.runTimeMs
+		end)
+		game.setGlobal("RequestBattlefieldScoreData", function()
+			bg.scoreRequests = bg.scoreRequests + 1
+		end)
+		game.setGlobal("GetNumBattlefieldScores", function()
+			return #bg.scores
+		end)
+		game.setGlobal("GetBattlefieldScore", function(i)
+			local row = bg.scores[i]
+			return row[1], row[2], row[3], row[4]
+		end)
+		game.setGlobal("C_CurrencyInfo", {
+			GetCurrencyInfo = function(id)
+				if bg.honor ~= nil and id == bg.honorId then
+					return { name = "Honor", quantity = bg.honor }
+				end
+				return nil
+			end,
+		})
+		game.setGlobal("C_Timer", {
+			After = function(seconds, fn)
+				timers[#timers + 1] = { seconds = seconds, fn = fn }
+			end,
+		})
+	end
+
+	local function runTimers()
+		local pending = timers
+		timers = {}
+		for _, t in ipairs(pending) do
+			t.fn()
+		end
+	end
+
+	-- A /reload: the old frames are gone and the files load again on the same saved data.
+	local function reload()
+		for i = #game.frames, 1, -1 do
+			game.frames[i] = nil
+		end
+		ns = helper.load(FILES)
+		game.fire("ADDON_LOADED", "BGLedger")
+	end
+
+	local function char()
+		return game.global("BGLedgerDB").chars[KEY]
+	end
+
+	local function enterBattleground()
+		bg.status, bg.instance = "active", "pvp"
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		game.fire("PLAYER_ENTERING_WORLD")
+	end
+
+	local function portOut()
+		bg.status, bg.instance, bg.winner, bg.runTimeMs, bg.scores = nil, nil, nil, 0, {}
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		game.fire("PLAYER_ENTERING_WORLD")
+	end
+
+	before_each(function()
+		game = helper.stubGame()
+		timers = {}
+		bg = {
+			name = "Tester",
+			realm = "Realm",
+			faction = "Horde",
+			now = 1000,
+			map = "Warsong Gulch",
+			instanceId = 7,
+			runTimeMs = 0,
+			scores = {},
+			scoreRequests = 0,
+			honorId = 1901,
+			honor = 500,
+		}
+		for _, name in ipairs(API) do
+			game.setGlobal(name, nil)
+		end
+		install()
+		ns = helper.load(FILES)
+		game.fire("ADDON_LOADED", "BGLedger")
+	end)
+
+	after_each(function()
+		for _, name in ipairs(API) do
+			game.setGlobal(name, nil)
+		end
+		game.restore()
+	end)
+
+	it("opens a match on entering a battleground, with honor before and faction", function()
+		enterBattleground()
+		local open = char().open
+		assert.are.same({
+			map = "Warsong Gulch",
+			instanceId = 7,
+			faction = "Horde",
+			startedAt = 1000,
+			honorBefore = 500,
+		}, open)
+	end)
+
+	it("records nothing while the character or the instance is unknown", function()
+		bg.name = nil
+		enterBattleground()
+		assert.is_nil(game.global("BGLedgerDB").chars[KEY])
+		bg.name, bg.instance = "Tester", nil
+		bg.status = "active"
+		game.fire("PLAYER_ENTERING_WORLD")
+		assert.is_nil(char().open)
+	end)
+
+	it("continues the same entry after a /reload inside the battleground", function()
+		enterBattleground()
+		local first = char().open
+		bg.now = 1100
+		-- The queue slots are empty at first after the /reload.
+		reload()
+		bg.status = nil
+		game.fire("PLAYER_ENTERING_WORLD")
+		assert.are.equal(first, char().open)
+		bg.status = "active"
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		assert.are.equal(1000, char().open.startedAt)
+		assert.are.equal(0, #char().matches)
+	end)
+
+	it("records the end once, with the own scoreboard row, run time in seconds and honor after", function()
+		enterBattleground()
+		bg.now, bg.winner, bg.runTimeMs, bg.honor = 2000, 0, 900000, 650
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		assert.are.equal(1, bg.scoreRequests)
+		assert.is_not_nil(char().open)
+		bg.scores = { { "Other", 1, 2, 3 }, { "Tester", 4, 12, 2 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		local matches = char().matches
+		assert.are.equal(1, #matches)
+		local match = matches[1]
+		assert.are.equal("win", match.result)
+		assert.are.equal(0, match.winnerRaw)
+		assert.are.equal(900, match.duration)
+		assert.are.equal(500, match.honorBefore)
+		assert.are.equal(650, match.honorAfter)
+		assert.are.same({ killingBlows = 4, honorableKills = 12, deaths = 2 }, match.score)
+		assert.is_nil(char().open)
+	end)
+
+	it("finds the own row under a cross-realm name", function()
+		enterBattleground()
+		bg.winner = 1
+		bg.scores = { { "Tester-Realm", 0, 3, 5 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.equal("loss", char().matches[1].result)
+		assert.are.equal(3, char().matches[1].score.honorableKills)
+	end)
+
+	it("records the end without a scoreboard line when the row never arrives", function()
+		enterBattleground()
+		bg.winner = 2
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.equal(0, #char().matches)
+		runTimers()
+		assert.are.equal(1, #char().matches)
+		assert.are.equal("draw", char().matches[1].result)
+		assert.is_nil(char().matches[1].score)
+	end)
+
+	it("does not open a match in a battleground that already has a winner", function()
+		bg.winner = 0
+		enterBattleground()
+		assert.is_nil(char().open)
+		assert.are.equal(0, #char().matches)
+	end)
+
+	it("does not open a second match on a /reload after the end", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester", 1, 1, 1 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		reload()
+		game.fire("PLAYER_ENTERING_WORLD")
+		assert.is_nil(char().open)
+		assert.are.equal(1, #char().matches)
+	end)
+
+	it("closes the match as left when the player ports out before the end", function()
+		enterBattleground()
+		bg.now, bg.honor = 1300, 520
+		portOut()
+		local match = char().matches[1]
+		assert.are.equal("left", match.result)
+		assert.are.equal(300, match.duration)
+		assert.are.equal(520, match.honorAfter)
+		assert.is_nil(char().open)
+	end)
+
+	it("records the real result when the player ports out after the winner", function()
+		enterBattleground()
+		bg.winner = 1
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		portOut()
+		assert.are.equal(1, #char().matches)
+		assert.are.equal("loss", char().matches[1].result)
+	end)
+
+	it("applies a currency update shortly after the end, and none later", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester", 1, 1, 1 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		bg.now, bg.honor = 1100, 700
+		game.fire("CURRENCY_DISPLAY_UPDATE")
+		assert.are.equal(700, char().matches[1].honorAfter)
+		bg.now, bg.honor = 1000 + ns.Tracker.HONOR_WINDOW + 1, 900
+		game.fire("CURRENCY_DISPLAY_UPDATE")
+		assert.are.equal(700, char().matches[1].honorAfter)
+	end)
+
+	it("reads honor again on a timer, for a client without CURRENCY_DISPLAY_UPDATE", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester", 1, 1, 1 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		bg.honor = 640
+		runTimers()
+		assert.are.equal(640, char().matches[1].honorAfter)
+	end)
+
+	describe("honor", function()
+		it("is nil, never 0, when no source answers", function()
+			bg.honor = nil
+			assert.is_nil(ns.Tracker.ReadHonor())
+			enterBattleground()
+			assert.is_nil(char().open.honorBefore)
+		end)
+
+		it("falls back to GetHonorCurrency", function()
+			bg.honor = nil
+			game.setGlobal("GetHonorCurrency", function()
+				return 42
+			end)
+			assert.are.equal(42, ns.Tracker.ReadHonor())
+		end)
+
+		it("survives a currency API that raises", function()
+			game.setGlobal("C_CurrencyInfo", {
+				GetCurrencyInfo = function()
+					error("boom")
+				end,
+			})
+			assert.is_nil(ns.Tracker.ReadHonor())
+		end)
+	end)
+
+	it("logs each Session outcome only in debug mode", function()
+		enterBattleground()
+		for _, line in ipairs(game.chat) do
+			assert.is_nil(line:find("tracker:", 1, true))
+		end
+		game.global("BGLedgerDB").settings.debug = true
+		game.fire("PLAYER_ENTERING_WORLD")
+		local found = false
+		for _, line in ipairs(game.chat) do
+			if line:find("tracker: continued Warsong Gulch", 1, true) then
+				found = true
+			end
+		end
+		assert.is_true(found)
+	end)
+
+	it("keeps working when the game APIs are missing", function()
+		for _, name in ipairs(API) do
+			if name ~= "UnitName" and name ~= "GetRealmName" and name ~= "time" then
+				game.setGlobal(name, nil)
+			end
+		end
+		game.fire("PLAYER_ENTERING_WORLD")
+		game.fire("UPDATE_BATTLEFIELD_STATUS")
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		game.fire("CURRENCY_DISPLAY_UPDATE")
+		assert.is_nil(char().open)
+	end)
+end)

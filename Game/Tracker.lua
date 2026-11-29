@@ -1,0 +1,404 @@
+-- Game/Tracker.lua — records every battleground: entering, the end, leaving, honor.
+--
+-- Game integration layer: it reads the game (battleground status, winner, scoreboard,
+-- honor), turns what it reads into plain snapshots and hands them to ns.Session, which
+-- decides what happens to the match record. It decides nothing itself beyond "is this
+-- the moment to ask Session": every rule about a match lives in Logic/Session.lua.
+--
+-- Events (registered through ns.On; any of them may be unknown to this client):
+--   PLAYER_ENTERING_WORLD       after every loading screen: entering, rejoining, leaving
+--   UPDATE_BATTLEFIELD_STATUS   the queue slots changed: entering, the end, leaving
+--   UPDATE_BATTLEFIELD_SCORE    the scoreboard arrived: the end and the own row
+--   CURRENCY_DISPLAY_UPDATE     honor changed: the honor after a match that just ended
+-- Without CURRENCY_DISPLAY_UPDATE the honor is still read at the end, on leaving and by a
+-- one-shot timer after each recorded match.
+--
+-- Values not yet verified in the WoW Forever client (issue #3, /bgl debug) follow the
+-- provisional rules: a draw is any winner other than 0/1 (Logic/Result.lua), the instance
+-- ID is optional, and the honor currency ID is one of Debug.HONOR_CURRENCY_IDS.
+local _, ns = ...
+
+local Tracker = {}
+ns.Tracker = Tracker
+
+local Session = assert(ns.Session, "Logic/Session.lua must be loaded before Game/Tracker.lua")
+local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Game/Tracker.lua")
+local Debug = assert(ns.Debug, "Game/Debug.lua must be loaded before Game/Tracker.lua")
+
+-- Seconds after the end of a match during which a new honor total is that match's
+-- honorAfter (the end-of-match bonus can arrive after the winner, or only once outside).
+Tracker.HONOR_WINDOW = 180
+
+-- Seconds to wait for the own scoreboard row after the winner is known; then the match
+-- is recorded without a scoreboard line rather than not at all.
+Tracker.SCORE_WAIT = 5
+
+-- Seconds after a recorded match when the honor is read once more: the fallback for a
+-- client without CURRENCY_DISPLAY_UPDATE.
+Tracker.HONOR_SETTLE = 10
+
+-- Queue slots read when GetMaxBattlefieldID is missing (the same default as Debug.lua).
+local DEFAULT_QUEUE_SLOTS = 3
+
+local FACTIONS = { Horde = true, Alliance = true }
+
+-- Calls fn guarded: its results, or nothing when fn is missing or raises.
+local function safe(fn, ...)
+	if type(fn) ~= "function" then
+		return nil
+	end
+	local function results(ok, ...)
+		if not ok then
+			return nil
+		end
+		return ...
+	end
+	return results(pcall(fn, ...))
+end
+
+local function number(value)
+	if type(value) == "number" and value == value then
+		return value
+	end
+	return nil
+end
+
+local function nonEmpty(value)
+	if type(value) == "string" and value ~= "" then
+		return value
+	end
+	return nil
+end
+
+local function log(text)
+	Debug.Log("tracker: " .. text)
+end
+
+local function after(seconds, fn)
+	local timer = C_Timer
+	if type(timer) == "table" and type(timer.After) == "function" then
+		pcall(timer.After, seconds, fn)
+	end
+end
+
+local function now()
+	return number(safe(time))
+end
+
+-- The store of the current character, or nil while the saved data is unusable or the
+-- game cannot name the character yet (a loading screen).
+local function charStore()
+	if ns.db == nil then
+		return nil
+	end
+	local key = Schema.CharKey(safe(UnitName, "player"), safe(GetRealmName))
+	if key == nil then
+		return nil
+	end
+	local store = Schema.EnsureChar(ns.db, key)
+	if type(store) ~= "table" or type(store.matches) ~= "table" then
+		return nil
+	end
+	return store
+end
+
+local function inBattleground()
+	local _, kind = safe(IsInInstance)
+	return kind == "pvp"
+end
+
+-- The battleground a queue slot shows as active: map, instance ID (either may be nil).
+-- The instance ID is the third return of GetBattlefieldStatus on the classic clients;
+-- anything but a positive number is read as missing (unverified on WoW Forever).
+local function activeSlot()
+	local slots = number(safe(GetMaxBattlefieldID))
+	if slots == nil or slots < 0 then
+		slots = DEFAULT_QUEUE_SLOTS
+	end
+	for i = 1, slots do
+		local status, mapName, instanceId = safe(GetBattlefieldStatus, i)
+		if status == "active" then
+			instanceId = number(instanceId)
+			if instanceId ~= nil and instanceId <= 0 then
+				instanceId = nil
+			end
+			return nonEmpty(mapName), instanceId
+		end
+	end
+	return nil
+end
+
+local function winner()
+	return number(safe(GetBattlefieldWinner))
+end
+
+-- The honor source that answered first this session: { id = <currency ID> } or
+-- { legacy = true }. Kept so that honorBefore and honorAfter come from the same source.
+local honorSource
+
+local function currencyHonor(id)
+	local currency = C_CurrencyInfo
+	if type(currency) ~= "table" then
+		return nil
+	end
+	local info = safe(currency.GetCurrencyInfo, id)
+	if type(info) ~= "table" or nonEmpty(info.name) == nil then
+		return nil
+	end
+	return number(info.quantity)
+end
+
+local function legacyHonor()
+	return number(safe(GetHonorCurrency))
+end
+
+-- The player's honor total, or nil when no source answers: never 0 for "unknown" (D6).
+-- Tries C_CurrencyInfo with each candidate ID of Debug.HONOR_CURRENCY_IDS, then the
+-- legacy GetHonorCurrency. Once a source answers, only that source is read.
+function Tracker.ReadHonor()
+	if honorSource ~= nil then
+		if honorSource.legacy then
+			return legacyHonor()
+		end
+		return currencyHonor(honorSource.id)
+	end
+	for _, id in ipairs(Debug.HONOR_CURRENCY_IDS) do
+		local honor = currencyHonor(id)
+		if honor ~= nil then
+			honorSource = { id = id }
+			return honor
+		end
+	end
+	local honor = legacyHonor()
+	if honor ~= nil then
+		honorSource = { legacy = true }
+	end
+	return honor
+end
+
+-- The player's own scoreboard row as { killingBlows, honorableKills, deaths }, or nil
+-- when the scoreboard is empty or does not hold the row. A cross-realm scoreboard names
+-- the player "Name-Realm".
+local function ownScore()
+	local rows = number(safe(GetNumBattlefieldScores))
+	local me = nonEmpty(safe(UnitName, "player"))
+	if rows == nil or me == nil then
+		return nil
+	end
+	local realm = nonEmpty(safe(GetRealmName))
+	local full = realm and (me .. "-" .. realm) or nil
+	for i = 1, rows do
+		local name, killingBlows, honorableKills, deaths = safe(GetBattlefieldScore, i)
+		if name ~= nil and (name == me or name == full) then
+			return {
+				killingBlows = number(killingBlows),
+				honorableKills = number(honorableKills),
+				deaths = number(deaths),
+			}
+		end
+	end
+	return nil
+end
+
+-- GetBattlefieldInstanceRunTime reports milliseconds; Session wants seconds. Zero or
+-- less (outside an instance, or before the gates open) is no run time.
+local function runTime()
+	local ms = number(safe(GetBattlefieldInstanceRunTime))
+	if ms == nil or ms <= 0 then
+		return nil
+	end
+	return ms / 1000
+end
+
+local function describe(match)
+	if type(match) ~= "table" then
+		return "?"
+	end
+	local parts = { tostring(match.map) }
+	if match.instanceId ~= nil then
+		parts[#parts + 1] = "instance " .. tostring(match.instanceId)
+	end
+	if match.result ~= nil then
+		parts[#parts + 1] = tostring(match.result)
+	end
+	parts[#parts + 1] = "honor " .. tostring(match.honorBefore) .. " -> " .. tostring(match.honorAfter)
+	return table.concat(parts, ", ")
+end
+
+local function settleHonor(store)
+	local honor = Tracker.ReadHonor()
+	local outcome, match = Session.UpdateLastHonor(store, honor, now(), Tracker.HONOR_WINDOW)
+	if outcome ~= nil then
+		log(outcome .. " " .. describe(match))
+	end
+end
+
+-- After a recorded match, read the honor once more in case no currency event comes.
+local function scheduleHonorSettle()
+	after(Tracker.HONOR_SETTLE, function()
+		local store = charStore()
+		if store ~= nil and store.open == nil then
+			settleHonor(store)
+		end
+	end)
+end
+
+-- The open match whose end is being watched (its score was requested, its fallback timer
+-- scheduled), and the last winner seen for it. Session state lives in the store; this is
+-- only what the tracker already asked the game for.
+local watched, watchedWinner
+
+-- Entering (or being inside) a battleground: opens or continues the match.
+local function enter(store)
+	if not inBattleground() then
+		return
+	end
+	local map, instanceId = activeSlot()
+	if map == nil then
+		return
+	end
+	-- A match whose winner is already set is over: never open one (a /reload after the
+	-- end, or the addon loaded during the scoreboard). An open one may still continue.
+	if winner() ~= nil and store.open == nil then
+		return
+	end
+	local faction = safe(UnitFactionGroup, "player")
+	local outcome, match, previous = Session.OnEnterBattleground(store, {
+		map = map,
+		instanceId = instanceId,
+		faction = FACTIONS[faction] and faction or nil,
+		now = now(),
+		honor = Tracker.ReadHonor(),
+	})
+	if previous ~= nil then
+		log("closed " .. describe(previous))
+	end
+	if outcome ~= nil then
+		log(outcome .. " " .. describe(match))
+	end
+end
+
+-- Records the end of the open match when the game reports a winner. Without the own
+-- scoreboard row it asks for the scoreboard and waits for it (the next
+-- UPDATE_BATTLEFIELD_SCORE), up to SCORE_WAIT seconds; force records it without.
+local function finish(store, force)
+	local open = store.open
+	if type(open) ~= "table" then
+		return
+	end
+	local winnerRaw = winner()
+	if winnerRaw == nil and watched == open then
+		-- Only when forced outside the instance: the game no longer reports the winner.
+		winnerRaw = force and watchedWinner or nil
+	end
+	if winnerRaw == nil then
+		return
+	end
+
+	local score = ownScore()
+	if watched ~= open then
+		watched, watchedWinner = open, winnerRaw
+		if score == nil and not force then
+			safe(RequestBattlefieldScoreData)
+			after(Tracker.SCORE_WAIT, function()
+				local current = charStore()
+				if current ~= nil and current.open == open then
+					finish(current, true)
+				end
+			end)
+			return
+		end
+	end
+	watchedWinner = winnerRaw
+	if score == nil and not force then
+		return
+	end
+
+	if open.faction == nil then
+		-- Fills a faction the game could not report when the match was opened.
+		enter(store)
+	end
+	local outcome, match = Session.OnMatchEnd(store, {
+		winnerRaw = winnerRaw,
+		now = now(),
+		runTime = runTime(),
+		honor = Tracker.ReadHonor(),
+		score = score,
+	})
+	if outcome == nil then
+		-- Unclassifiable (an unknown faction): kept open, retried on the next event.
+		log("end not recorded yet (winner " .. tostring(winnerRaw) .. ", faction " .. tostring(open.faction) .. ")")
+		return
+	end
+	log(outcome .. " " .. describe(match))
+	watched, watchedWinner = nil, nil
+	scheduleHonorSettle()
+end
+
+-- Outside every battleground with no active queue slot, an open match was left. Inside a
+-- battleground nothing is closed: right after a login or a /reload the queue slots can
+-- still be empty while the player is back in the same match.
+local function leave(store)
+	if store.open == nil or inBattleground() then
+		return
+	end
+	if activeSlot() ~= nil then
+		return
+	end
+	-- A winner seen before the player ported out still records the real result.
+	if watched == store.open and watchedWinner ~= nil then
+		finish(store, true)
+		if store.open == nil then
+			return
+		end
+	end
+	local outcome, match = Session.OnQueueSlotGone(store, { now = now() })
+	watched, watchedWinner = nil, nil
+	if outcome ~= nil then
+		log(outcome .. " " .. describe(match))
+		settleHonor(store)
+		scheduleHonorSettle()
+	end
+end
+
+-- Every event re-reads the whole state from the game: the order events arrive in
+-- around loading screens is not relied on.
+local function update()
+	local store = charStore()
+	if store == nil then
+		return
+	end
+	if inBattleground() then
+		if winner() == nil then
+			enter(store)
+		else
+			finish(store, false)
+		end
+	else
+		leave(store)
+	end
+end
+
+ns.On("PLAYER_ENTERING_WORLD", function()
+	update()
+	local store = charStore()
+	if store ~= nil and store.open == nil then
+		settleHonor(store)
+	end
+end)
+
+ns.On("UPDATE_BATTLEFIELD_STATUS", update)
+
+ns.On("UPDATE_BATTLEFIELD_SCORE", function()
+	local store = charStore()
+	if store ~= nil and inBattleground() then
+		finish(store, false)
+	end
+end)
+
+ns.On("CURRENCY_DISPLAY_UPDATE", function()
+	local store = charStore()
+	if store ~= nil and store.open == nil then
+		settleHonor(store)
+	end
+end)
