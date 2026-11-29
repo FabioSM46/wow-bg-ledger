@@ -10,3 +10,4 @@ Core.lua
 Logic\Result.lua
 Logic\Schema.lua
 Game\Slash.lua
+Game\Debug.lua
