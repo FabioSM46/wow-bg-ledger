@@ -6,7 +6,7 @@
 
 # Load order: the dispatcher first (every later file registers through ns.On),
 # then the pure logic, then the game integration that uses both, then the views: the
-# colours first, the window shell next, then the chat view and the tab files, which
+# colours first, the window shell and the chart toolkit next, then the chat view and the tab files, which
 # register with the window when they load.
 Core.lua
 Logic\Result.lua
@@ -20,4 +20,5 @@ Game\Debug.lua
 Game\Tracker.lua
 Views\Colors.lua
 Views\Window.lua
+Views\Charts.lua
 Views\Chat.lua
