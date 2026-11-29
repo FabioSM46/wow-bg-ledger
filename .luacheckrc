@@ -29,6 +29,7 @@ read_globals = {
   "GetBattlefieldStatus",
   "GetBattlefieldWinner",
   "GetHonorCurrency",
+  "GetInstanceInfo",
   "GetMaxBattlefieldID",
   "GetNumBattlefieldScores",
   "GetPVPLifetimeStats",

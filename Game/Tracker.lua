@@ -26,8 +26,9 @@ local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Game/Tr
 local Debug = assert(ns.Debug, "Game/Debug.lua must be loaded before Game/Tracker.lua")
 
 -- Seconds after the end of a match during which a new honor total is that match's
--- honorAfter (the end-of-match bonus can arrive after the winner, or only once outside).
-Tracker.HONOR_WINDOW = 180
+-- honorAfter (the end-of-match bonus can arrive a little after the winner). Kept short:
+-- honor gained after the match (world PvP, a quest) must not be counted in it.
+Tracker.HONOR_WINDOW = 60
 
 -- Seconds to wait for the own scoreboard row after the winner is known; then the match
 -- is recorded without a scoreboard line rather than not at all.
@@ -107,7 +108,8 @@ local function inBattleground()
 	return kind == "pvp"
 end
 
--- The battleground a queue slot shows as active: map, instance ID (either may be nil).
+-- Whether a queue slot shows a battleground as active, then its map and instance ID
+-- (either may be nil even when a slot is active).
 -- The instance ID is the third return of GetBattlefieldStatus on the classic clients;
 -- anything but a positive number is read as missing (unverified on WoW Forever).
 local function activeSlot()
@@ -122,10 +124,16 @@ local function activeSlot()
 			if instanceId ~= nil and instanceId <= 0 then
 				instanceId = nil
 			end
-			return nonEmpty(mapName), instanceId
+			return true, nonEmpty(mapName), instanceId
 		end
 	end
-	return nil
+	return false
+end
+
+-- The name of the current instance, from GetInstanceInfo: the map when no queue slot
+-- names it (unverified on WoW Forever which, if any, the client reports).
+local function instanceName()
+	return nonEmpty(safe(GetInstanceInfo))
 end
 
 local function winner()
@@ -190,11 +198,13 @@ local function ownScore()
 	for i = 1, rows do
 		local name, killingBlows, honorableKills, deaths = safe(GetBattlefieldScore, i)
 		if name ~= nil and (name == me or name == full) then
-			return {
-				killingBlows = number(killingBlows),
-				honorableKills = number(honorableKills),
-				deaths = number(deaths),
-			}
+			killingBlows, honorableKills, deaths = number(killingBlows), number(honorableKills), number(deaths)
+			-- A row whose columns are not the three numbers expected is no row: the match
+			-- is then recorded without a scoreboard line, never with a half-read one.
+			if killingBlows == nil or honorableKills == nil or deaths == nil then
+				return nil
+			end
+			return { killingBlows = killingBlows, honorableKills = honorableKills, deaths = deaths }
 		end
 	end
 	return nil
@@ -202,6 +212,9 @@ end
 
 -- GetBattlefieldInstanceRunTime reports milliseconds; Session wants seconds. Zero or
 -- less (outside an instance, or before the gates open) is no run time.
+-- It is the age of the battleground instance, so the recorded duration is the length of
+-- the match, not the time this player spent in it (a player who joined a match in
+-- progress gets the whole match). Without it Session falls back to now - startedAt.
 local function runTime()
 	local ms = number(safe(GetBattlefieldInstanceRunTime))
 	if ms == nil or ms <= 0 then
@@ -253,9 +266,17 @@ local function enter(store)
 	if not inBattleground() then
 		return
 	end
-	local map, instanceId = activeSlot()
+	local _, map, instanceId = activeSlot()
 	if map == nil then
-		return
+		-- No slot names the battleground: the instance name opens a new match, but never
+		-- continues or replaces an open one (a different spelling would close it as left).
+		if store.open ~= nil then
+			return
+		end
+		map = instanceName()
+		if map == nil then
+			return
+		end
 	end
 	-- A match whose winner is already set is over: never open one (a /reload after the
 	-- end, or the addon loaded during the scoreboard). An open one may still continue.
@@ -342,7 +363,7 @@ local function leave(store)
 	if store.open == nil or inBattleground() then
 		return
 	end
-	if activeSlot() ~= nil then
+	if activeSlot() then
 		return
 	end
 	-- A winner seen before the player ported out still records the real result.

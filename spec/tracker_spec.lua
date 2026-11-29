@@ -21,6 +21,7 @@ describe("match tracker", function()
 		"GetBattlefieldStatus",
 		"GetBattlefieldWinner",
 		"GetHonorCurrency",
+		"GetInstanceInfo",
 		"GetMaxBattlefieldID",
 		"GetNumBattlefieldScores",
 		"GetRealmName",
@@ -57,6 +58,9 @@ describe("match tracker", function()
 				return bg.status, bg.map, bg.instanceId
 			end
 			return "none"
+		end)
+		game.setGlobal("GetInstanceInfo", function()
+			return bg.instanceName
 		end)
 		game.setGlobal("GetBattlefieldWinner", function()
 			return bg.winner
@@ -231,6 +235,39 @@ describe("match tracker", function()
 		assert.is_nil(char().matches[1].score)
 	end)
 
+	it("opens a match from the instance name when no queue slot names the map", function()
+		bg.map, bg.instanceName = nil, "Arathi Basin"
+		enterBattleground()
+		assert.are.equal("Arathi Basin", char().open.map)
+	end)
+
+	it("does not continue or replace an open match from the instance name", function()
+		enterBattleground()
+		local open = char().open
+		bg.map, bg.instanceName = nil, "Warsong Gulch (localized)"
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		assert.are.equal(open, char().open)
+		assert.are.equal(0, #char().matches)
+	end)
+
+	it("does not close the match outside while a slot is still active without a map name", function()
+		enterBattleground()
+		bg.instance, bg.map = nil, nil
+		game.fire("PLAYER_ENTERING_WORLD")
+		assert.is_not_nil(char().open)
+	end)
+
+	it("records no scoreboard line from a row whose columns are not numbers", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester", 1, nil, 2 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.equal(0, #char().matches)
+		runTimers()
+		assert.are.equal(1, #char().matches)
+		assert.is_nil(char().matches[1].score)
+	end)
+
 	it("does not open a match in a battleground that already has a winner", function()
 		bg.winner = 0
 		enterBattleground()
@@ -274,7 +311,7 @@ describe("match tracker", function()
 		bg.winner = 0
 		bg.scores = { { "Tester", 1, 1, 1 } }
 		game.fire("UPDATE_BATTLEFIELD_SCORE")
-		bg.now, bg.honor = 1100, 700
+		bg.now, bg.honor = 1030, 700
 		game.fire("CURRENCY_DISPLAY_UPDATE")
 		assert.are.equal(700, char().matches[1].honorAfter)
 		bg.now, bg.honor = 1000 + ns.Tracker.HONOR_WINDOW + 1, 900
