@@ -22,3 +22,4 @@ Views\Colors.lua
 Views\Window.lua
 Views\Filters.lua
 Views\Chat.lua
+Views\Summary.lua
