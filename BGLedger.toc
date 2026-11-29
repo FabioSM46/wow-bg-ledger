@@ -11,3 +11,4 @@ Logic\Result.lua
 Logic\Stats.lua
 Logic\Schema.lua
 Game\Slash.lua
+Game\Debug.lua

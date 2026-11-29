@@ -7,16 +7,25 @@ local addonName, ns = ...
 local frame = CreateFrame("Frame")
 local handlers = {}
 
+-- Events the client refused to register, in the order they were refused: shown by
+-- /bgl debug. Their handlers are kept but never run.
+ns.skippedEvents = {}
+
 -- Registers handler(event, ...) for a game event. Several handlers can share an event;
 -- they run in registration order, with the event's arguments as the game reports them.
+-- The client raises on an event it does not know; that must not stop the file loading,
+-- so the event is skipped and listed in ns.skippedEvents. Returns false when skipped.
 function ns.On(event, handler)
 	local list = handlers[event]
 	if list == nil then
-		list = {}
+		list = { registered = pcall(frame.RegisterEvent, frame, event) }
 		handlers[event] = list
-		frame:RegisterEvent(event)
+		if not list.registered then
+			ns.skippedEvents[#ns.skippedEvents + 1] = event
+		end
 	end
 	list[#list + 1] = handler
+	return list.registered
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)

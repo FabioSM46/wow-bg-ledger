@@ -8,11 +8,16 @@ local Slash = {}
 ns.Slash = Slash
 
 local routes = {}
+local withoutDb = {}
 
 -- Registers fn(args) for "/bgl <name> <args>". Names are case-insensitive; "" (or nil)
 -- is the default command. A second registration of the same name replaces the first.
-function Slash.Register(name, fn)
-	routes[string.lower(name or "")] = fn
+-- worksWithoutDb = true exempts the route from the unusable-saved-data check in
+-- Dispatch: its handler must then cope with ns.db being nil.
+function Slash.Register(name, fn, worksWithoutDb)
+	name = string.lower(name or "")
+	routes[name] = fn
+	withoutDb[name] = worksWithoutDb == true or nil
 end
 
 local function knownCommands()
@@ -31,9 +36,9 @@ end
 function Slash.Dispatch(message)
 	local name, args = string.match(message or "", "^%s*(%S*)%s*(.-)%s*$")
 	name = string.lower(name)
-	-- Checked before any route: every handler can rely on ns.db. A subcommand that must
-	-- work with unusable saved data needs an explicit exemption here.
-	if ns.dbError ~= nil then
+	-- Checked before any route: every handler can rely on ns.db, unless it registered
+	-- with worksWithoutDb (diagnostics that must still run on unusable saved data).
+	if ns.dbError ~= nil and not withoutDb[name] then
 		ns.Print("cannot use the saved data: " .. ns.dbError .. ".")
 		return
 	end
