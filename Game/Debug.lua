@@ -29,10 +29,11 @@ Debug.EVENTS = {
 	"PLAYER_LEAVING_WORLD",
 }
 
--- Candidate honor currency IDs for C_CurrencyInfo.GetCurrencyInfo: the old honor points
--- (392) and the two retail honor currencies (1792, 1901). Which one, if any, WoW Forever
--- uses is what the dump is for; the currency list scan below names the real one.
-Debug.HONOR_CURRENCY_IDS = { 392, 1792, 1901 }
+-- Honor currency IDs for C_CurrencyInfo.GetCurrencyInfo, in the order they are tried.
+-- WoW Forever reports honor as 1792 ("Honor Points"), verified in game with this dump;
+-- the old honor points (392) and the other retail honor currency (1901) stay as
+-- fallbacks. The currency list scan below still names whichever one the client has.
+Debug.HONOR_CURRENCY_IDS = { 1792, 392, 1901 }
 
 -- Queue slots read when GetMaxBattlefieldID is missing.
 local DEFAULT_QUEUE_SLOTS = 3
@@ -170,6 +171,14 @@ for _, event in ipairs(Debug.EVENTS) do
 	ns.On(event, onEvent)
 end
 
+local function present(fn)
+	return type(fn) == "function" and "present" or "n/a"
+end
+
+local SCORE_FIELDS = { "name", "guid", "killingBlows", "honorableKills", "deaths" }
+
+-- The scoreboard section of the dump: which readers exist, row 1 as each reader reports it
+-- (the only other player's row ever printed), and how the tracker finds the own row.
 local function dumpScoreboard()
 	local ok, rows = call(GetNumBattlefieldScores)
 	if ok ~= true then
@@ -180,34 +189,62 @@ local function dumpScoreboard()
 		out("scoreboard: GetNumBattlefieldScores returned " .. format(rows))
 		return
 	end
-	local okName, me = call(UnitName, "player")
-	if okName ~= true then
-		out("scoreboard: " .. rows .. " rows; UnitName " .. okName)
+	local pvp = type(C_PvP) == "table" and C_PvP or nil
+	local getScoreInfo = pvp and pvp.GetScoreInfo or nil
+	out(
+		string.format(
+			"scoreboard: %d rows; C_PvP.GetScoreInfo %s, UnitGUID %s",
+			rows,
+			present(getScoreInfo),
+			show(UnitGUID, "player")
+		)
+	)
+
+	local legacy = present(GetBattlefieldScore)
+	if rows >= 1 then
+		local okRow = call(GetBattlefieldScore, 1)
+		if okRow == "error" then
+			legacy = "error"
+		end
+		out("scoreboard: GetBattlefieldScore(1) " .. show(GetBattlefieldScore, 1))
+		local okInfo, info = call(getScoreInfo, 1)
+		if okInfo == true and type(info) == "table" then
+			local parts = {}
+			for _, field in ipairs(SCORE_FIELDS) do
+				parts[#parts + 1] = field .. "=" .. format(info[field])
+			end
+			out("scoreboard: C_PvP.GetScoreInfo(1) {" .. table.concat(parts, ", ") .. "}")
+		else
+			out("scoreboard: C_PvP.GetScoreInfo(1) " .. (okInfo == true and format(info) or okInfo))
+		end
+	end
+
+	local tracker = ns.Tracker
+	if tracker == nil or type(tracker.FindOwnScore) ~= "function" then
+		out("scoreboard: own row lookup n/a (tracker not loaded)")
 		return
 	end
-	local sawError = false
-	for i = 1, rows do
-		local function check(okRow, ...)
-			if okRow == "error" then
-				sawError = true
-			end
-			if okRow == true and select(1, ...) == me then
-				out(
-					string.format("scoreboard: own row %d of %d %s", i, rows, "(" .. join(select("#", ...), ...) .. ")")
-				)
-				return true
-			end
-			return false
-		end
-		if check(call(GetBattlefieldScore, i)) then
-			return
-		end
+	local score, source, method, index, _, guid = tracker.FindOwnScore()
+	if score ~= nil then
+		out(
+			string.format(
+				"scoreboard: own row %d of %d found by %s (%s): %s, row guid %s",
+				index,
+				rows,
+				tostring(source),
+				tostring(method),
+				join(3, score.killingBlows, score.honorableKills, score.deaths),
+				format(guid)
+			)
+		)
+		return
 	end
 	out(
 		string.format(
-			"scoreboard: own row not found among %d rows (GetBattlefieldScore %s)",
+			"scoreboard: own row not found among %d rows (C_PvP.GetScoreInfo %s, GetBattlefieldScore %s)",
 			rows,
-			type(GetBattlefieldScore) ~= "function" and "n/a" or (sawError and "error" or "present")
+			present(getScoreInfo),
+			legacy
 		)
 	)
 end

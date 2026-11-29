@@ -13,6 +13,7 @@ Logic\Result.lua
 Logic\Stats.lua
 Logic\Query.lua
 Logic\ChartData.lua
+Logic\Scoreboard.lua
 Logic\Session.lua
 Logic\Schema.lua
 Game\Slash.lua

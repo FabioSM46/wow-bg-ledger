@@ -15,7 +15,9 @@
 --
 -- Values not yet verified in the WoW Forever client (issue #3, /bgl debug) follow the
 -- provisional rules: a draw is any winner other than 0/1 (Logic/Result.lua), the instance
--- ID is optional, and the honor currency ID is one of Debug.HONOR_CURRENCY_IDS.
+-- ID is optional, and the own scoreboard row is looked up through every reader the client
+-- has (FindOwnScore). The honor currency ID is 1792, verified in game; the other IDs of
+-- Debug.HONOR_CURRENCY_IDS stay as fallbacks.
 local _, ns = ...
 
 local Tracker = {}
@@ -24,6 +26,7 @@ ns.Tracker = Tracker
 local Session = assert(ns.Session, "Logic/Session.lua must be loaded before Game/Tracker.lua")
 local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Game/Tracker.lua")
 local Debug = assert(ns.Debug, "Game/Debug.lua must be loaded before Game/Tracker.lua")
+local Scoreboard = assert(ns.Scoreboard, "Logic/Scoreboard.lua must be loaded before Game/Tracker.lua")
 
 -- Seconds after the end of a match during which a new honor total is that match's
 -- honorAfter (the end-of-match bonus can arrive a little after the winner). Kept short:
@@ -161,7 +164,7 @@ local function legacyHonor()
 end
 
 -- The player's honor total, or nil when no source answers: never 0 for "unknown" (D6).
--- Tries C_CurrencyInfo with each candidate ID of Debug.HONOR_CURRENCY_IDS, then the
+-- Tries C_CurrencyInfo with each ID of Debug.HONOR_CURRENCY_IDS (1792 first), then the
 -- legacy GetHonorCurrency. Once a source answers, only that source is read.
 function Tracker.ReadHonor()
 	if honorSource ~= nil then
@@ -184,29 +187,84 @@ function Tracker.ReadHonor()
 	return honor
 end
 
--- The player's own scoreboard row as { killingBlows, honorableKills, deaths }, or nil
--- when the scoreboard is empty or does not hold the row. A cross-realm scoreboard names
--- the player "Name-Realm".
-local function ownScore()
-	local rows = number(safe(GetNumBattlefieldScores))
-	local me, realm = ns.CurrentCharacter()
-	if rows == nil or me == nil then
+-- Reads scoreboard row i through C_PvP.GetScoreInfo (modern clients): a table with name,
+-- guid and the columns, or nil.
+local function scoreInfoRow(i)
+	local pvp = C_PvP
+	if type(pvp) ~= "table" then
 		return nil
 	end
-	local full = realm and (me .. "-" .. realm) or nil
-	for i = 1, rows do
-		local name, killingBlows, honorableKills, deaths = safe(GetBattlefieldScore, i)
-		if name ~= nil and (name == me or name == full) then
-			killingBlows, honorableKills, deaths = number(killingBlows), number(honorableKills), number(deaths)
-			-- A row whose columns are not the three numbers expected is no row: the match
-			-- is then recorded without a scoreboard line, never with a half-read one.
-			if killingBlows == nil or honorableKills == nil or deaths == nil then
-				return nil
+	local info = safe(pvp.GetScoreInfo, i)
+	if type(info) ~= "table" then
+		return nil
+	end
+	return {
+		name = info.name,
+		guid = info.guid,
+		killingBlows = info.killingBlows,
+		honorableKills = info.honorableKills,
+		deaths = info.deaths,
+	}
+end
+
+-- Reads scoreboard row i through GetBattlefieldScore: name, then the three columns.
+local function battlefieldScoreRow(i)
+	local name, killingBlows, honorableKills, deaths = safe(GetBattlefieldScore, i)
+	return { name = name, killingBlows = killingBlows, honorableKills = honorableKills, deaths = deaths }
+end
+
+-- The scoreboard readers, tried in this order. available says whether the client has one.
+local SCORE_SOURCES = {
+	{
+		name = "C_PvP.GetScoreInfo",
+		available = function()
+			return type(C_PvP) == "table" and type(C_PvP.GetScoreInfo) == "function"
+		end,
+		read = scoreInfoRow,
+	},
+	{
+		name = "GetBattlefieldScore",
+		available = function()
+			return type(GetBattlefieldScore) == "function"
+		end,
+		read = battlefieldScoreRow,
+	},
+}
+
+-- The player's own scoreboard row. Returns score, source, method, index, rows, guid:
+--   score   { killingBlows, honorableKills, deaths }, or nil when no reader finds a row
+--           with three numbers (the match is then recorded without a scoreboard line)
+--   source  the reader that found the row ("C_PvP.GetScoreInfo", "GetBattlefieldScore")
+--   method  how the row was recognised (Logic/Scoreboard.lua: "guid", "name", "baseName")
+--   index   the row number; rows the scoreboard size (nil when unreadable)
+--   guid    the GUID the found row carries, if any (for /bgl debug dump)
+-- Each reader is tried in turn: a reader that finds no row, or a row whose columns are
+-- not three numbers, gives way to the next one.
+function Tracker.FindOwnScore()
+	local rows = number(safe(GetNumBattlefieldScores))
+	local name, realm = ns.CurrentCharacter()
+	if rows == nil or name == nil then
+		return nil, nil, nil, nil, rows
+	end
+	local me = { name = name, realm = realm, guid = nonEmpty(safe(UnitGUID, "player")) }
+	for _, source in ipairs(SCORE_SOURCES) do
+		if source.available() then
+			local list = {}
+			for i = 1, rows do
+				list[i] = source.read(i) or {}
 			end
-			return { killingBlows = killingBlows, honorableKills = honorableKills, deaths = deaths }
+			local index, method = Scoreboard.FindOwn(list, me)
+			local score = index ~= nil and Scoreboard.Score(list[index]) or nil
+			if score ~= nil then
+				return score, source.name, method, index, rows, list[index].guid
+			end
 		end
 	end
-	return nil
+	return nil, nil, nil, nil, rows
+end
+
+local function ownScore()
+	return (Tracker.FindOwnScore())
 end
 
 -- GetBattlefieldInstanceRunTime reports milliseconds; Session wants seconds. Zero or
