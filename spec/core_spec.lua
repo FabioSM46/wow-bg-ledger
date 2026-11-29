@@ -27,6 +27,26 @@ describe("Core and Slash", function()
 			assert.are.same({ { "first", "PLAYER_LOGIN", 1, 2 }, { "second", "PLAYER_LOGIN" } }, calls)
 		end)
 
+		it("skips an event the client refuses to register and keeps the others", function()
+			local frame = game.frames[1]
+			local register = frame.RegisterEvent
+			function frame:RegisterEvent(event)
+				if event == "NOT_AN_EVENT" then
+					error("Attempt to register unknown event")
+				end
+				register(self, event)
+			end
+			local ran = false
+			assert.is_false(ns.On("NOT_AN_EVENT", function() end))
+			assert.is_false(ns.On("NOT_AN_EVENT", function() end))
+			assert.is_true(ns.On("PLAYER_LOGIN", function()
+				ran = true
+			end))
+			assert.are.same({ "NOT_AN_EVENT" }, ns.skippedEvents)
+			game.fire("PLAYER_LOGIN")
+			assert.is_true(ran)
+		end)
+
 		it("ignores events with no handler", function()
 			assert.has_no.errors(function()
 				game.frames[1].scripts.OnEvent(game.frames[1], "UNKNOWN_EVENT")
