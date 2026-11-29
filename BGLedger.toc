@@ -21,3 +21,4 @@ Game\Tracker.lua
 Views\Colors.lua
 Views\Window.lua
 Views\Chat.lua
+Views\Summary.lua
