@@ -196,7 +196,7 @@ local function dumpScoreboard()
 			"scoreboard: %d rows; C_PvP.GetScoreInfo %s, UnitGUID %s",
 			rows,
 			present(getScoreInfo),
-			present(UnitGUID)
+			show(UnitGUID, "player")
 		)
 	)
 
@@ -224,16 +224,17 @@ local function dumpScoreboard()
 		out("scoreboard: own row lookup n/a (tracker not loaded)")
 		return
 	end
-	local score, source, method, index = tracker.FindOwnScore()
+	local score, source, method, index, _, guid = tracker.FindOwnScore()
 	if score ~= nil then
 		out(
 			string.format(
-				"scoreboard: own row %d of %d found by %s (%s): %s",
+				"scoreboard: own row %d of %d found by %s (%s): %s, row guid %s",
 				index,
 				rows,
 				tostring(source),
 				tostring(method),
-				join(3, score.killingBlows, score.honorableKills, score.deaths)
+				join(3, score.killingBlows, score.honorableKills, score.deaths),
+				format(guid)
 			)
 		)
 		return

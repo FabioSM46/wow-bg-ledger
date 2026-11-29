@@ -289,7 +289,9 @@ describe("/bgl debug", function()
 			assert.truthy(chatContains("scoreboard: 2 rows; C_PvP.GetScoreInfo n/a, UnitGUID n/a"))
 			assert.truthy(chatContains('scoreboard: GetBattlefieldScore(1) ("Other-Realm", 1, 2, 3)'))
 			assert.truthy(chatContains("scoreboard: C_PvP.GetScoreInfo(1) n/a"))
-			assert.truthy(chatContains("scoreboard: own row 2 of 2 found by GetBattlefieldScore (name): 4, 5, 6"))
+			assert.truthy(
+				chatContains("scoreboard: own row 2 of 2 found by GetBattlefieldScore (name): 4, 5, 6, row guid nil")
+			)
 			assert.truthy(chatContains('GetCurrencyInfo(1901) ({name="Honor", quantity=50})'))
 			assert.truthy(chatContains("GetCurrencyInfo(392) ()"))
 			assert.truthy(chatContains('currency list 2 {name="Honor Points", quantity=50} link=("currency:1901:2")'))
@@ -367,7 +369,7 @@ describe("/bgl debug", function()
 				end,
 			})
 			bgl("debug dump")
-			assert.truthy(chatContains("scoreboard: 3 rows; C_PvP.GetScoreInfo present, UnitGUID present"))
+			assert.truthy(chatContains('scoreboard: 3 rows; C_PvP.GetScoreInfo present, UnitGUID ("Player-1-0001")'))
 			assert.truthy(chatContains("scoreboard: GetBattlefieldScore(1) n/a"))
 			assert.truthy(
 				chatContains(
@@ -375,7 +377,9 @@ describe("/bgl debug", function()
 						.. "killingBlows=1, honorableKills=2, deaths=3}"
 				)
 			)
-			assert.truthy(chatContains("own row 3 of 3 found by C_PvP.GetScoreInfo (guid): 7, 8, 9"))
+			assert.truthy(
+				chatContains('own row 3 of 3 found by C_PvP.GetScoreInfo (guid): 7, 8, 9, row guid "Player-1-0001"')
+			)
 			assert.is_false(chatContains("Second-Realm"))
 			assert.is_false(chatContains("extra"))
 		end)

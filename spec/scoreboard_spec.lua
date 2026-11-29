@@ -45,6 +45,20 @@ describe("Scoreboard", function()
 			assert.are.equal("baseName", Scoreboard.Match({ name = "Tester-Realm" }, { name = "Tester" }))
 		end)
 
+		it("lets the names decide when the two GUIDs differ only in format", function()
+			assert.are.equal("name", Scoreboard.Match({ name = "Tester", guid = "0x0000000000ABCDEF" }, me))
+			assert.are.equal("baseName", Scoreboard.Match({ name = "Tester-OtherRealm", guid = "unknown" }, me))
+			assert.is_nil(Scoreboard.Match({ name = "Other", guid = "0x0000000000ABCDEF" }, me))
+		end)
+
+		it("recognises only the Player-<server>-<hex> shape as a player GUID", function()
+			assert.is_true(Scoreboard.IsPlayerGuid("Player-1-0001"))
+			assert.is_true(Scoreboard.IsPlayerGuid("Player-4904-0A1B2C3D"))
+			assert.is_false(Scoreboard.IsPlayerGuid("0x0000000000ABCDEF"))
+			assert.is_false(Scoreboard.IsPlayerGuid("Creature-0-1-2-3-4-5"))
+			assert.is_false(Scoreboard.IsPlayerGuid(nil))
+		end)
+
 		it("falls back to names when only one side has a GUID", function()
 			assert.are.equal("name", Scoreboard.Match({ name = "Tester", guid = "Player-9-0009" }, { name = "Tester" }))
 		end)
@@ -81,9 +95,25 @@ describe("Scoreboard", function()
 			assert.are.same({ 2, "name" }, { Scoreboard.FindOwn(rows, me) })
 		end)
 
-		it("takes the first row among rows found the same way", function()
-			local rows = { { name = "Other" }, { name = "Tester-A" }, { name = "Tester-B" } }
+		it("takes the first row among rows found by exact name", function()
+			local rows = { { name = "Other" }, { name = "Tester" }, { name = "Tester-Realm" } }
+			assert.are.same({ 2, "name" }, { Scoreboard.FindOwn(rows, me) })
+		end)
+
+		it("takes a single base-name match", function()
+			local rows = { { name = "Other-A" }, { name = "Tester-A" }, { name = "Testers-B" } }
 			assert.are.same({ 2, "baseName" }, { Scoreboard.FindOwn(rows, me) })
+		end)
+
+		it("refuses to guess between two base-name matches", function()
+			local rows = { { name = "Other" }, { name = "Tester-A" }, { name = "Tester-B" } }
+			assert.is_nil(Scoreboard.FindOwn(rows, me))
+			assert.is_nil(Scoreboard.FindOwn(rows, { name = "Tester" }))
+		end)
+
+		it("still takes a stronger match next to two base-name matches", function()
+			local rows = { { name = "Tester-A" }, { name = "Tester-B" }, { name = "Tester-Realm" } }
+			assert.are.same({ 3, "name" }, { Scoreboard.FindOwn(rows, me) })
 		end)
 
 		it("finds nothing in an empty or foreign scoreboard", function()

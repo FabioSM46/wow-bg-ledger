@@ -231,12 +231,13 @@ local SCORE_SOURCES = {
 	},
 }
 
--- The player's own scoreboard row. Returns score, source, method, index, rows:
+-- The player's own scoreboard row. Returns score, source, method, index, rows, guid:
 --   score   { killingBlows, honorableKills, deaths }, or nil when no reader finds a row
 --           with three numbers (the match is then recorded without a scoreboard line)
 --   source  the reader that found the row ("C_PvP.GetScoreInfo", "GetBattlefieldScore")
 --   method  how the row was recognised (Logic/Scoreboard.lua: "guid", "name", "baseName")
 --   index   the row number; rows the scoreboard size (nil when unreadable)
+--   guid    the GUID the found row carries, if any (for /bgl debug dump)
 -- Each reader is tried in turn: a reader that finds no row, or a row whose columns are
 -- not three numbers, gives way to the next one.
 function Tracker.FindOwnScore()
@@ -255,7 +256,7 @@ function Tracker.FindOwnScore()
 			local index, method = Scoreboard.FindOwn(list, me)
 			local score = index ~= nil and Scoreboard.Score(list[index]) or nil
 			if score ~= nil then
-				return score, source.name, method, index, rows
+				return score, source.name, method, index, rows, list[index].guid
 			end
 		end
 	end

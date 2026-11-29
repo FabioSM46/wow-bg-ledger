@@ -41,9 +41,17 @@ function Scoreboard.BaseName(name)
 	return nonEmpty(string.match(name, "^([^-]*)"))
 end
 
+-- Whether a GUID has the shape UnitGUID("player") reports on modern clients:
+-- "Player-<server id>-<hex id>". Only two GUIDs of this shape are compared as conclusive.
+function Scoreboard.IsPlayerGuid(guid)
+	return type(guid) == "string" and string.find(guid, "^Player%-%d+%-%x+$") ~= nil
+end
+
 -- How a row matches the player: "guid", "name", "baseName", or nil when it does not.
--- When both GUIDs are known and differ the row is someone else's, whatever its name says.
--- A row whose name is not a string matches only by GUID. Names compare case-sensitively.
+-- Two equal GUIDs match. Two different GUIDs that both have the player GUID shape make the
+-- row someone else's, whatever its name says; any other GUID difference (a hex "0x..."
+-- value, an unknown format) proves nothing, and the names decide. A row whose name is not
+-- a string matches only by GUID. Names compare case-sensitively.
 function Scoreboard.Match(row, me)
 	if type(row) ~= "table" or type(me) ~= "table" then
 		return nil
@@ -53,7 +61,9 @@ function Scoreboard.Match(row, me)
 		if rowGuid == myGuid then
 			return "guid"
 		end
-		return nil
+		if Scoreboard.IsPlayerGuid(rowGuid) and Scoreboard.IsPlayerGuid(myGuid) then
+			return nil
+		end
 	end
 	local name, myName = nonEmpty(row.name), nonEmpty(me.name)
 	if name == nil or myName == nil then
@@ -71,20 +81,29 @@ end
 
 -- The index of the player's own row in a dense list of rows and the method that found it,
 -- or nil. A row found by a stronger method wins over an earlier row found by a weaker one;
--- between rows found the same way, the first wins.
+-- between rows found by GUID or exact name, the first wins. A base name is a guess: when
+-- it is the best method and more than one row matches by it (two characters called the
+-- same on different realms), the result is nil rather than someone else's score.
 function Scoreboard.FindOwn(rows, me)
 	if type(rows) ~= "table" then
 		return nil
 	end
-	local bestIndex, bestMethod
+	local bestIndex, bestMethod, ties
 	for i, row in ipairs(rows) do
 		local method = Scoreboard.Match(row, me)
-		if method ~= nil and (bestMethod == nil or RANK[method] < RANK[bestMethod]) then
-			bestIndex, bestMethod = i, method
-			if method == Scoreboard.METHODS[1] then
-				break
+		if method ~= nil then
+			if bestMethod == nil or RANK[method] < RANK[bestMethod] then
+				bestIndex, bestMethod, ties = i, method, 1
+				if method == Scoreboard.METHODS[1] then
+					break
+				end
+			elseif method == bestMethod then
+				ties = ties + 1
 			end
 		end
+	end
+	if bestMethod == "baseName" and ties > 1 then
+		return nil
 	end
 	return bestIndex, bestMethod
 end

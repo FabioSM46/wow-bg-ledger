@@ -272,6 +272,16 @@ describe("match tracker", function()
 		assert.are.same({ killingBlows = 5, honorableKills = 6, deaths = 7 }, char().matches[1].score)
 	end)
 
+	it("records no scoreboard line when two rows match only by base name", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester-OtherRealm", 5, 6, 7 }, { "Tester-ThirdRealm", 1, 1, 1 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		runTimers()
+		assert.are.equal(1, #char().matches)
+		assert.is_nil(char().matches[1].score)
+	end)
+
 	it("falls back to GetBattlefieldScore when C_PvP.GetScoreInfo reports no rows", function()
 		game.setGlobal("C_PvP", {
 			GetScoreInfo = function()
