@@ -28,8 +28,12 @@ end
 
 -- The honor a match earned: honorAfter - honorBefore, or nil when either side is not a
 -- number or the delta is negative (a reset or a spend between the two readings is not
--- honor earned in the match).
-local function honorDelta(match)
+-- honor earned in the match). Exposed so every view (and Logic/Query.lua) uses the same
+-- rule instead of recomputing it; a non-table argument has no delta.
+function Stats.HonorDelta(match)
+	if type(match) ~= "table" then
+		return nil
+	end
 	if not isNumber(match.honorBefore) or not isNumber(match.honorAfter) then
 		return nil
 	end
@@ -47,7 +51,7 @@ end
 --   winrate  a ratio in [0, 1] (D5): wins over every result, or over wins and losses
 --            only when settings.winrateCountsDrawsAndLeaves is false; nil when the
 --            denominator is zero
---   honor    the sum of the honor earned (see honorDelta); 0 when none is known
+--   honor    the sum of the honor earned (see Stats.HonorDelta); 0 when none is known
 --   marks    the sum of Result.Marks(result, settings.marks)
 -- A missing or malformed settings table uses the defaults.
 function Stats.Summarize(matches, settings)
@@ -63,7 +67,7 @@ function Stats.Summarize(matches, settings)
 				summary.games = summary.games + 1
 				summary[counter] = summary[counter] + 1
 				summary.marks = summary.marks + Result.Marks(match.result, settings.marks)
-				local delta = honorDelta(match)
+				local delta = Stats.HonorDelta(match)
 				if delta then
 					summary.honor = summary.honor + delta
 				end
