@@ -59,3 +59,13 @@ The addon saves a single account-wide `BGLedgerDB` (`## SavedVariables`, not
 (`Schema.CharKey`), next to the account-wide `settings`. Account-wide totals (v0.4) read every
 character from the same table, so they need no migration. The store carries `schemaVersion`;
 `Logic/Schema.lua` holds the shape, the defaults and the migration chain.
+
+## D10 — Own chart toolkit, no LibGraph
+
+Version 0.2 needs only bars, and a bar is a texture sized to its value. LibGraph-2.0 would be
+a new dependency in `Libs/`, unverified on interface 16001, for a job a few textures do. Charts
+are therefore drawn by `Views/Charts.lua`: horizontal and stacked bars from plain textures, an
+axis of thin textures and three labels (min, mid, max from `ChartData.Scale`), `GameTooltip` on
+hover, colours from `ns.Colors`. It draws only the rows `Logic/ChartData.lua` builds and knows
+nothing about matches. This follows D7 and the "No UI library" rule of `AGENTS.md`; lines
+(`CreateLine`, v0.3) are added to the same module when they are needed.
