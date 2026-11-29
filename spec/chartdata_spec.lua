@@ -1,0 +1,203 @@
+local helper = require("spec.helper")
+
+describe("ChartData", function()
+	local ChartData
+
+	before_each(function()
+		ChartData = helper.load("Logic/ChartData.lua").ChartData
+	end)
+
+	-- A Stats.ByMap row, with summary overrides.
+	local function row(map, fields)
+		local summary = { games = 0, wins = 0, losses = 0, draws = 0, left = 0, honor = 0, marks = 0 }
+		for k, v in pairs(fields or {}) do
+			summary[k] = v
+		end
+		return { map = map, summary = summary }
+	end
+
+	-- The fixture: Stats.ByMap order (games descending), one map with no winrate.
+	local function byMap()
+		return {
+			row("Warsong Gulch", {
+				games = 12,
+				wins = 7,
+				losses = 3,
+				draws = 1,
+				left = 1,
+				winrate = 7 / 12,
+				honor = 1234,
+				marks = 25,
+			}),
+			row("Arathi Basin", { games = 3, wins = 1, losses = 2, winrate = 1 / 3, honor = 300, marks = 5 }),
+			row("Alterac Valley"),
+		}
+	end
+
+	describe("PerMap", function()
+		it("returns winrate ratios in the byMap order", function()
+			local bars = ChartData.PerMap(byMap(), "winrate")
+			assert.are.equal(3, #bars)
+			assert.are.equal("Warsong Gulch", bars[1].label)
+			assert.are.equal(7 / 12, bars[1].value)
+			assert.are.equal("Arathi Basin", bars[2].label)
+			assert.are.equal(1 / 3, bars[2].value)
+			assert.are.equal("Alterac Valley", bars[3].label)
+		end)
+
+		it("keeps a nil winrate nil", function()
+			local bars = ChartData.PerMap(byMap(), "winrate")
+			assert.is_nil(bars[3].value)
+			assert.are.equal("Winrate: no data", bars[3].tooltip[4])
+		end)
+
+		it("returns honor per map", function()
+			local bars = ChartData.PerMap(byMap(), "honor")
+			assert.are.same({ 1234, 300, 0 }, { bars[1].value, bars[2].value, bars[3].value })
+		end)
+
+		it("returns marks per map", function()
+			local bars = ChartData.PerMap(byMap(), "marks")
+			assert.are.same({ 25, 5, 0 }, { bars[1].value, bars[2].value, bars[3].value })
+		end)
+
+		it("returns an empty array for an unknown metric", function()
+			assert.are.same({}, ChartData.PerMap(byMap(), "games"))
+			assert.are.same({}, ChartData.PerMap(byMap(), nil))
+		end)
+
+		it("returns an empty array for no data", function()
+			assert.are.same({}, ChartData.PerMap({}, "honor"))
+			assert.are.same({}, ChartData.PerMap(nil, "honor"))
+		end)
+
+		it("skips malformed rows and stays dense", function()
+			local bars = ChartData.PerMap({ "junk", row("Warsong Gulch", { honor = 5 }), { map = 1 } }, "honor")
+			assert.are.equal(1, #bars)
+			assert.are.equal("Warsong Gulch", bars[1].label)
+		end)
+
+		it("does not modify its input", function()
+			local input = byMap()
+			local before = helper.copy(input)
+			ChartData.PerMap(input, "winrate")
+			ChartData.StackedWL(input)
+			assert.are.same(before, input)
+		end)
+	end)
+
+	describe("tooltip", function()
+		it("carries the exact numbers as plain strings", function()
+			local bars = ChartData.PerMap(byMap(), "honor")
+			assert.are.same({
+				"Warsong Gulch",
+				"Games: 12",
+				"W/L/D/Left: 7/3/1/1",
+				"Winrate: 58.3%",
+				"Honor: 1234",
+				"Marks: 25",
+			}, bars[1].tooltip)
+			assert.are.equal("Winrate: 33.3%", bars[2].tooltip[4])
+		end)
+
+		it("shows whole and zero winrates with one decimal", function()
+			local bars = ChartData.PerMap({
+				row("A", { games = 1, wins = 1, winrate = 1 }),
+				row("B", { games = 1, losses = 1, winrate = 0 }),
+			}, "winrate")
+			assert.are.equal("Winrate: 100.0%", bars[1].tooltip[4])
+			assert.are.equal("Winrate: 0.0%", bars[2].tooltip[4])
+		end)
+
+		it("is the same for every chart of a map", function()
+			local data = byMap()
+			assert.are.same(ChartData.PerMap(data, "winrate")[1].tooltip, ChartData.StackedWL(data)[1].tooltip)
+		end)
+	end)
+
+	describe("StackedWL", function()
+		it("splits each map into win, loss and neutral segments", function()
+			local bars = ChartData.StackedWL(byMap())
+			assert.are.equal(3, #bars)
+			assert.are.equal("Warsong Gulch", bars[1].label)
+			assert.are.same({
+				{ key = "win", value = 7 },
+				{ key = "loss", value = 3 },
+				{ key = "neutral", value = 2 },
+			}, bars[1].segments)
+			assert.are.equal("Games: 12", bars[1].tooltip[2])
+		end)
+
+		it("has segments that sum to the games of each map", function()
+			local data = byMap()
+			for i, bar in ipairs(ChartData.StackedWL(data)) do
+				local sum = 0
+				for _, segment in ipairs(bar.segments) do
+					sum = sum + segment.value
+				end
+				assert.are.equal(data[i].summary.games, sum)
+			end
+		end)
+
+		it("returns an empty array for no data", function()
+			assert.are.same({}, ChartData.StackedWL({}))
+			assert.are.same({}, ChartData.StackedWL(nil))
+		end)
+	end)
+
+	describe("Scale", function()
+		local function maxOf(values, opts)
+			return ChartData.Scale(values, opts).max
+		end
+
+		it("rounds the largest value up to 1, 2 or 5 times a power of ten", function()
+			assert.are.equal(1, maxOf({ 0 }))
+			assert.are.equal(1, maxOf({ 1 }))
+			assert.are.equal(10, maxOf({ 7 }))
+			assert.are.equal(20, maxOf({ 13 }))
+			assert.are.equal(100, maxOf({ 99 }))
+			assert.are.equal(500, maxOf({ 250 }))
+			assert.are.equal(2, maxOf({ 2 }))
+			assert.are.equal(1000, maxOf({ 1000 }))
+			assert.are.equal(2000, maxOf({ 1001 }))
+		end)
+
+		it("returns min 0 and mid half of max", function()
+			assert.are.same({ min = 0, max = 20, mid = 10 }, ChartData.Scale({ 3, 13, 7 }))
+		end)
+
+		it("is at least 1 for small values", function()
+			assert.are.same({ min = 0, max = 1, mid = 0.5 }, ChartData.Scale({ 0.25, 0 }))
+			assert.are.same({ min = 0, max = 1, mid = 0.5 }, ChartData.Scale({ -5 }))
+		end)
+
+		it("fixes max at 1 for ratios", function()
+			assert.are.same({ min = 0, max = 1, mid = 0.5 }, ChartData.Scale({ 0.4, 0.9 }, { ratio = true }))
+			assert.are.same({ min = 0, max = 1, mid = 0.5 }, ChartData.Scale({ 250 }, { ratio = true }))
+		end)
+
+		it("ignores nil values, holes included", function()
+			assert.are.equal(20, maxOf({ nil, 13, nil, 7 }))
+			assert.are.equal(10, maxOf({ [1] = 3, [4] = 7 }))
+		end)
+
+		it("ignores values that are not finite numbers", function()
+			assert.are.equal(10, maxOf({ 7, "99", 0 / 0, math.huge }))
+		end)
+
+		it("gives the unit axis for all-nil or no input", function()
+			local unit = { min = 0, max = 1, mid = 0.5 }
+			assert.are.same(unit, ChartData.Scale({ nil, nil }))
+			assert.are.same(unit, ChartData.Scale({}))
+			assert.are.same(unit, ChartData.Scale(nil))
+		end)
+
+		it("scales the winrate series of PerMap", function()
+			local values = {}
+			for i, bar in ipairs(ChartData.PerMap(byMap(), "winrate")) do
+				values[i] = bar.value
+			end
+			assert.are.same({ min = 0, max = 1, mid = 0.5 }, ChartData.Scale(values, { ratio = true }))
+		end)
+	end)
+end)

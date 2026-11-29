@@ -1,0 +1,159 @@
+-- Logic/ChartData.lua — per-map chart series, axis scale and tooltip lines.
+--
+-- Pure layer: no WoW API, no frame, no global. The input is the output of
+-- Stats.ByMap(matches, settings), a dense array of { map, summary } with
+-- summary = { games, wins, losses, draws, left, winrate, honor, marks }. The output is what
+-- the chart toolkit draws (value, segments, Scale): it knows nothing about matches, and the
+-- tooltip text is produced here, so the numbers on hover are the numbers in the table
+-- (AGENTS.md: "A number shown anywhere is computed in layer 1 and has a spec").
+local _, ns = ...
+
+local ChartData = {}
+ns.ChartData = ChartData
+
+-- The summary field each bar metric reads.
+local METRIC = { winrate = "winrate", honor = "honor", marks = "marks" }
+
+-- A real number: not nil, not a string, not NaN.
+local function isNumber(value)
+	return type(value) == "number" and value == value
+end
+
+-- A count read from a summary: a number, or 0 when it is missing.
+local function count(summary, field)
+	local value = summary[field]
+	if isNumber(value) then
+		return value
+	end
+	return 0
+end
+
+-- An exact number as text: whole numbers without a decimal point, others with one decimal.
+local function exact(value)
+	if value == math.floor(value) then
+		return string.format("%d", value)
+	end
+	return string.format("%.1f", value)
+end
+
+-- The tooltip lines for one map: plain strings, the view applies the colour.
+local function tooltip(map, summary)
+	local winrate = summary.winrate
+	local winrateText
+	if isNumber(winrate) then
+		winrateText = string.format("%.1f%%", winrate * 100)
+	else
+		winrateText = "no data"
+	end
+	return {
+		map,
+		"Games: " .. exact(count(summary, "games")),
+		string.format(
+			"W/L/D/Left: %s/%s/%s/%s",
+			exact(count(summary, "wins")),
+			exact(count(summary, "losses")),
+			exact(count(summary, "draws")),
+			exact(count(summary, "left"))
+		),
+		"Winrate: " .. winrateText,
+		"Honor: " .. exact(count(summary, "honor")),
+		"Marks: " .. exact(count(summary, "marks")),
+	}
+end
+
+-- Calls fn(map, summary) for every well-formed row of byMap, in order.
+local function eachRow(byMap, fn)
+	if type(byMap) ~= "table" then
+		return
+	end
+	for _, row in ipairs(byMap) do
+		if type(row) == "table" and type(row.map) == "string" and type(row.summary) == "table" then
+			fn(row.map, row.summary)
+		end
+	end
+end
+
+-- One bar per map for metric "winrate", "honor" or "marks".
+--
+-- Returns a dense array of { label = map, value = <number|nil>, tooltip = { <lines> } } in
+-- the byMap order. A winrate value is a ratio in [0, 1]; a nil winrate stays nil (the view
+-- draws it as "no data"). An unknown metric returns an empty array.
+function ChartData.PerMap(byMap, metric)
+	local bars = {}
+	local field = METRIC[metric]
+	if field == nil then
+		return bars
+	end
+	eachRow(byMap, function(map, summary)
+		local value = summary[field]
+		if not isNumber(value) then
+			if field == "winrate" then
+				value = nil
+			else
+				value = 0
+			end
+		end
+		bars[#bars + 1] = { label = map, value = value, tooltip = tooltip(map, summary) }
+	end)
+	return bars
+end
+
+-- One stacked bar per map: wins, losses, and draws plus early leaves as one neutral segment.
+--
+-- Returns a dense array of { label = map, segments = { { key = "win", value },
+-- { key = "loss", value }, { key = "neutral", value } }, tooltip = { <lines> } } in the
+-- byMap order. The segments of a bar sum to the map's games.
+function ChartData.StackedWL(byMap)
+	local bars = {}
+	eachRow(byMap, function(map, summary)
+		bars[#bars + 1] = {
+			label = map,
+			segments = {
+				{ key = "win", value = count(summary, "wins") },
+				{ key = "loss", value = count(summary, "losses") },
+				{ key = "neutral", value = count(summary, "draws") + count(summary, "left") },
+			},
+			tooltip = tooltip(map, summary),
+		}
+	end)
+	return bars
+end
+
+-- The smallest readable step (1, 2 or 5 times a power of ten) that is at least value,
+-- for value > 1.
+local function readableCeiling(value)
+	local power = 1
+	while power * 10 <= value do
+		power = power * 10
+	end
+	for _, factor in ipairs({ 1, 2, 5 }) do
+		if factor * power >= value then
+			return factor * power
+		end
+	end
+	return 10 * power
+end
+
+-- The axis of a bar chart over values.
+--
+-- Returns { min = 0, max, mid = max / 2 }. max is the largest value rounded up to a readable
+-- step (1, 2, 5 x 10^n), and at least 1. With opts.ratio = true max is 1 whatever the
+-- values. Entries that are not finite numbers (nil included, holes allowed) are ignored; with no
+-- number at all the axis is { min = 0, max = 1, mid = 0.5 }.
+function ChartData.Scale(values, opts)
+	local max = 1
+	local ratio = type(opts) == "table" and opts.ratio == true
+	if not ratio and type(values) == "table" then
+		local largest
+		for _, value in pairs(values) do
+			-- An infinite value has no readable step: it is ignored like a nil.
+			if isNumber(value) and value < math.huge and (largest == nil or value > largest) then
+				largest = value
+			end
+		end
+		if largest ~= nil and largest > 1 then
+			max = readableCeiling(largest)
+		end
+	end
+	return { min = 0, max = max, mid = max / 2 }
+end
