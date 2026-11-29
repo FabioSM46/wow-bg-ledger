@@ -202,9 +202,7 @@ local function currentChar()
 	if type(db) ~= "table" or type(db.chars) ~= "table" then
 		return nil
 	end
-	local okName, name = pcall(UnitName, "player")
-	local okRealm, realm = pcall(GetRealmName)
-	local key = Schema.CharKey(okName and name or nil, okRealm and realm or nil)
+	local key = ns.CurrentCharKey()
 	local char = key and db.chars[key]
 	if type(char) ~= "table" then
 		return nil

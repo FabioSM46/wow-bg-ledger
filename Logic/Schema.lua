@@ -192,11 +192,15 @@ function Schema.WindowSettings(db)
 	return window
 end
 
--- "Name-Realm", the key of a character in db.chars. Returns nil when either part is
--- missing or empty: during a loading screen the game can report neither.
+-- "Name-Realm", the key of a character in db.chars (D9). A missing or empty realm gives
+-- the name alone: WoW Forever reports no realm name (issue #37). Returns nil when the name
+-- is missing or empty: during a loading screen the game can report none.
 function Schema.CharKey(name, realm)
-	if type(name) ~= "string" or name == "" or type(realm) ~= "string" or realm == "" then
+	if type(name) ~= "string" or name == "" then
 		return nil
+	end
+	if type(realm) ~= "string" or realm == "" then
+		return name
 	end
 	return name .. "-" .. realm
 end

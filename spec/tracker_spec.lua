@@ -215,6 +215,22 @@ describe("match tracker", function()
 		assert.is_nil(char().open)
 	end)
 
+	it("records a full match when GetRealmName returns an empty string (WoW Forever)", function()
+		bg.realm = ""
+		enterBattleground()
+		bg.now, bg.winner, bg.runTimeMs = 2000, 0, 600000
+		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+		bg.scores = { { "Tester", 2, 9, 1 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		local chars = game.global("BGLedgerDB").chars
+		assert.is_nil(chars[KEY])
+		local stored = chars["Tester"]
+		assert.are.equal(1, #stored.matches)
+		assert.are.equal("win", stored.matches[1].result)
+		assert.are.same({ killingBlows = 2, honorableKills = 9, deaths = 1 }, stored.matches[1].score)
+		assert.is_nil(stored.open)
+	end)
+
 	it("finds the own row under a cross-realm name", function()
 		enterBattleground()
 		bg.winner = 1

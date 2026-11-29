@@ -186,12 +186,12 @@ local function printLines(lines)
 end
 
 -- The current character's entry in the store, or nil (not created before its first match,
--- or no name and realm during a loading screen).
+-- or no name during a loading screen).
 local function currentChar(db)
 	if type(db.chars) ~= "table" then
 		return nil
 	end
-	local key = ns.Schema.CharKey(UnitName("player"), GetRealmName())
+	local key = ns.CurrentCharKey()
 	local char = key and db.chars[key]
 	if type(char) ~= "table" then
 		return nil

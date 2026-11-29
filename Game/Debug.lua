@@ -278,6 +278,8 @@ end
 function Debug.Dump()
 	out("dump " .. Debug.Context())
 	out(Debug.SkippedEvents())
+	local key, source = ns.CurrentCharKey()
+	out("character: key " .. format(key) .. " (realm source: " .. tostring(source) .. ")")
 	dumpScoreboard()
 	dumpHonor()
 	dumpCreateLine()

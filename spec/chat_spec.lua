@@ -198,6 +198,19 @@ describe("Chat", function()
 			end
 		end)
 
+		it("finds the character when the client reports an empty realm name", function()
+			game.setGlobal("GetRealmName", function()
+				return ""
+			end)
+			game.setGlobal("BGLedgerDB", {
+				schemaVersion = 1,
+				chars = { Tester = { matches = { match("Warsong Gulch", "win", os.time() - 60, 10) } } },
+			})
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("")
+			assert.truthy(game.chat[1]:find("Total: 1 game,", 1, true))
+		end)
+
 		it("mentions the match in progress", function()
 			game.setGlobal("BGLedgerDB", {
 				schemaVersion = 1,
