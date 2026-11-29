@@ -351,6 +351,15 @@ describe("History", function()
 			assert.is_false(tip.shown)
 		end)
 
+		it("hides the tooltip when the hovered row is hidden without OnLeave", function()
+			start({ full() })
+			local row = pool()[1]
+			row.scripts.OnEnter(row)
+			assert.is_true(tip.shown)
+			row.scripts.OnHide(row) -- the window closed or the tab changed under the cursor
+			assert.is_false(tip.shown)
+		end)
+
 		it("works without a game tooltip", function()
 			game.setGlobal("GameTooltip", nil)
 			start({ full() })

@@ -420,6 +420,15 @@ local function poolRow(frame, index)
 		end
 		hideTooltip(self)
 	end)
+	-- A frame hidden under the cursor gets no OnLeave: closing the window or switching tab
+	-- while hovering a row hides the rows (OnHide fires on children too), so the tooltip
+	-- goes with them instead of staying on screen.
+	row:SetScript("OnHide", function(self)
+		if view.hovered == self then
+			view.hovered = nil
+			hideTooltip(self)
+		end
+	end)
 	row:Hide()
 	return row
 end
