@@ -60,13 +60,15 @@ local function games(n)
 	return n == 1 and "1 game" or (n .. " games")
 end
 
--- "3W 2L 1D 1 left", each part in the colour of its result.
+-- "3W 2L 1D 1 left", each part in the colour of its result. The draws and early leaves
+-- are always shown when withNeutral is set, otherwise only when one of them is not zero,
+-- so the parts always add up to the game count.
 local function record(summary, colors, withNeutral)
 	local parts = {
 		paint(colors, "win", summary.wins .. "W"),
 		paint(colors, "loss", summary.losses .. "L"),
 	}
-	if withNeutral then
+	if withNeutral or summary.draws > 0 or summary.left > 0 then
 		parts[#parts + 1] = paint(colors, "neutral", summary.draws .. "D")
 		parts[#parts + 1] = paint(colors, "neutral", summary.left .. " left")
 	end
@@ -134,23 +136,26 @@ function Chat.FormatSummary(data, colors)
 		total.marks
 	)
 
-	local byMap = data.byMap or {}
-	local shown = 0
-	for _, row in ipairs(byMap) do
+	-- Only maps with games are printed, and the fold line counts only those.
+	local rows = {}
+	for _, row in ipairs(data.byMap or {}) do
 		if row.summary.games > 0 then
-			if shown == Chat.MAX_MAPS then
-				lines[#lines + 1] = string.format("  ...and %d more maps", #byMap - shown)
-				break
-			end
-			shown = shown + 1
-			lines[#lines + 1] = string.format(
-				"  %s: %s, %s, winrate %s",
-				plain(row.map),
-				games(row.summary.games),
-				record(row.summary, colors, false),
-				percent(row.summary.winrate)
-			)
+			rows[#rows + 1] = row
 		end
+	end
+	for i = 1, math.min(#rows, Chat.MAX_MAPS) do
+		local row = rows[i]
+		lines[#lines + 1] = string.format(
+			"  %s: %s, %s, winrate %s",
+			plain(row.map),
+			games(row.summary.games),
+			record(row.summary, colors, false),
+			percent(row.summary.winrate)
+		)
+	end
+	if #rows > Chat.MAX_MAPS then
+		local more = #rows - Chat.MAX_MAPS
+		lines[#lines + 1] = string.format("  ...and %d more map%s", more, more == 1 and "" or "s")
 	end
 
 	if data.today ~= nil then

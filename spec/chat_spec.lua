@@ -70,7 +70,7 @@ describe("Chat", function()
 			assert.are.same({
 				"Total: 5 games, |cW2W|r |cL1L|r |cN1D|r |cN1 left|r, winrate 40%, 100 honor, 8 marks",
 				"  Warsong Gulch: 3 games, |cW2W|r |cL1L|r, winrate 67%",
-				"  Arathi Basin: 2 games, |cW0W|r |cL0L|r, winrate 0%",
+				"  Arathi Basin: 2 games, |cW0W|r |cL0L|r |cN1D|r |cN1 left|r, winrate 0%",
 				"Today: 2 games, winrate 100%, 80 honor, 6 marks",
 				"This week: 2 games, winrate 100%, 80 honor, 6 marks",
 				"All time: 5 games, winrate 40%, 100 honor, 8 marks",
@@ -108,6 +108,26 @@ describe("Chat", function()
 			local lines = format(matches, { map = "Map 1" })
 			assert.is_true(#lines <= 12)
 			assert.are.equal("  ...and 3 more maps", lines[2 + Chat.MAX_MAPS + 1])
+		end)
+
+		it("counts only maps with games in the fold line", function()
+			local byMap = { { map = "Empty", summary = { games = 0, wins = 0, losses = 0, draws = 0, left = 0 } } }
+			for i = 1, Chat.MAX_MAPS + 1 do
+				byMap[#byMap + 1] = {
+					map = "Map " .. i,
+					summary = { games = 1, wins = 1, losses = 0, draws = 0, left = 0, winrate = 1 },
+				}
+			end
+			byMap[#byMap + 1] =
+				{ map = "Also empty", summary = { games = 0, wins = 0, losses = 0, draws = 0, left = 0 } }
+			local total = { games = 6, wins = 6, losses = 0, draws = 0, left = 0, winrate = 1, honor = 0, marks = 18 }
+			local lines = Chat.FormatSummary({ total = total, byMap = byMap }, COLORS)
+			assert.are.equal("  Map 1: 1 game, |cW1W|r |cL0L|r, winrate 100%", lines[2])
+			assert.are.equal("  ...and 1 more map", lines[2 + Chat.MAX_MAPS])
+			for _, line in ipairs(lines) do
+				assert.is_nil(line:find("Empty", 1, true))
+				assert.is_nil(line:find("empty", 1, true))
+			end
 		end)
 
 		it("leaves out today and this week when the period bounds are unknown", function()
