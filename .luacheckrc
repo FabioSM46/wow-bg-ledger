@@ -24,6 +24,7 @@ read_globals = {
   "C_Timer",
   "CreateFrame",
   "DEFAULT_CHAT_FRAME",
+  "GameTooltip",
   "GetBattlefieldInstanceRunTime",
   "GetBattlefieldScore",
   "GetBattlefieldStatus",
