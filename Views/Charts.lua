@@ -256,6 +256,17 @@ local function place(region, parent, x, y, width, height)
 	region:SetSize(width, height)
 end
 
+-- Places and shows a region, or hides it when it would be less than half a pixel wide or
+-- high: the game draws a zero-size region unsized (stretched), not invisible.
+local function placeVisible(region, parent, x, y, width, height)
+	if width >= 0.5 and height >= 0.5 then
+		place(region, parent, x, y, width, height)
+		region:Show()
+	else
+		region:Hide()
+	end
+end
+
 -- Textures are made once per chart (or per row) and reused by every Update.
 local function texture(frame, layer)
 	return frame:CreateTexture(nil, layer)
@@ -302,11 +313,9 @@ local function drawRow(chart, row, laid, track)
 	row.label:SetText(laid.label ~= nil and escape(laid.label) or "")
 	place(row.label, frame, 0, laid.y, track.x - Charts.GAP, laid.height)
 	row.label:Show()
-	place(row.track, frame, track.x, laid.y, track.width, laid.height)
-	row.track:Show()
-	place(row.hit, frame, track.x, laid.y, track.width, laid.height)
+	placeVisible(row.track, frame, track.x, laid.y, track.width, laid.height)
+	placeVisible(row.hit, frame, track.x, laid.y, track.width, laid.height)
 	row.hit.lines = laid.tooltip
-	row.hit:Show()
 
 	for i, segment in ipairs(laid.segments) do
 		local tex = row.segments[i]
@@ -319,13 +328,7 @@ local function drawRow(chart, row, laid, track)
 			key = Charts.DEFAULT_COLOR
 		end
 		Window.PaintTexture(tex, key)
-		-- A zero-size texture is drawn unsized in the game: hide it instead.
-		if segment.width >= 0.5 then
-			place(tex, frame, segment.x, laid.y, segment.width, laid.height)
-			tex:Show()
-		else
-			tex:Hide()
-		end
+		placeVisible(tex, frame, segment.x, laid.y, segment.width, laid.height)
 	end
 	for i = #laid.segments + 1, #row.segments do
 		row.segments[i]:Hide()
@@ -374,7 +377,7 @@ local function drawAxis(chart, layout)
 	local axis = chart.axis
 	local frame = chart.frame
 	local y = layout.axis.y
-	place(axis.line, frame, layout.track.x, y, layout.track.width, Charts.AXIS_LINE)
+	placeVisible(axis.line, frame, layout.track.x, y, layout.track.width, Charts.AXIS_LINE)
 	for i, label in ipairs(layout.axis.labels) do
 		place(
 			axis.ticks[i],
