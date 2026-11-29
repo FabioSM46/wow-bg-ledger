@@ -455,6 +455,38 @@ describe("match tracker", function()
 			assert.are.equal(1, #char().matches)
 		end)
 
+		it("opens nothing in a finished battleground whose slot status is not active", function()
+			enterBattleground()
+			playToTheEnd(1, 2000, 800)
+			for _, status in ipairs({ "complete", "error", "queued", "confirm" }) do
+				bg.status, bg.winner, bg.instanceName = status, nil, "Alterac Valley"
+				game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+				game.fire("PLAYER_ENTERING_WORLD")
+				assert.is_nil(char().open)
+			end
+			assert.are.equal(1, #char().matches)
+		end)
+
+		it("tells Session the battleground ended when filling the faction at the end", function()
+			local snaps = {}
+			local original = ns.Session.OnEnterBattleground
+			ns.Session.OnEnterBattleground = function(store, snap)
+				snaps[#snaps + 1] = snap
+				return original(store, snap)
+			end
+			bg.faction = nil
+			enterBattleground()
+			assert.is_nil(char().open.faction)
+			assert.is_false(snaps[#snaps].ended)
+			bg.faction, bg.now, bg.winner = "Horde", 2000, 0
+			bg.scores = { { "Tester", 1, 2, 3 } }
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+			assert.is_true(snaps[#snaps].ended)
+			assert.are.equal(1, #char().matches)
+			assert.are.equal("win", char().matches[1].result)
+			assert.is_nil(char().open)
+		end)
+
 		it("opens nothing while porting out of a finished match with no active slot", function()
 			enterBattleground()
 			playToTheEnd(1, 2000, 800)

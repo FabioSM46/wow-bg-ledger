@@ -324,15 +324,18 @@ end
 -- only what the tracker already asked the game for.
 local watched, watchedWinner
 
--- Entering (or being inside) a battleground: opens or continues the match.
+-- Entering (or being inside) a battleground: opens or continues the match. Called by
+-- update() while the battleground has no winner, and by finish() to fill the faction of
+-- the open match.
 local function enter(store)
 	if not inBattleground() then
 		return
 	end
 	local active, map, instanceId = activeSlot()
-	-- A new match opens only while a queue slot shows the battleground as active: with no
-	-- active slot the player is on the way out of a finished one (or the slots are not
-	-- filled yet after a login), and the next status update opens it if it is real.
+	-- A new match opens only while a queue slot's status is "active" (any other status,
+	-- or no slot, is not): without one the player is on the way out of a finished
+	-- battleground (or the slots are not filled yet after a login), and the next status
+	-- update opens the match if it is real.
 	if not active and store.open == nil then
 		return
 	end
@@ -347,11 +350,11 @@ local function enter(store)
 			return
 		end
 	end
-	-- A match whose winner is already set is over: never open one (a /reload after the
-	-- end, or the addon loaded during the scoreboard). An open one may still continue.
-	if winner() ~= nil and store.open == nil then
-		return
-	end
+	-- A battleground whose winner is already set is over (a /reload after the end, or the
+	-- addon loaded during the scoreboard): ended tells Session, which opens no match there
+	-- and only continues an open one. update() already sends such a battleground to
+	-- finish(), so the one call that passes ended = true is the faction fill in finish(),
+	-- on an open match; the rule still lives in Session for every caller.
 	local faction = safe(UnitFactionGroup, "player")
 	local outcome, match, previous = Session.OnEnterBattleground(store, {
 		map = map,

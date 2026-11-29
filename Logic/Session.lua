@@ -12,9 +12,11 @@
 --
 -- A battleground that already ended (a /reload inside it before the game ports the player
 -- out) never opens a match: the caller says so with snap.ended, read from the game's
--- winner. Neither the map nor the time can tell it apart from a new match on the same map
--- entered right after the previous one (issue #43): without an instance ID (WoW Forever)
--- the two look the same, and the next queue can pop within seconds.
+-- winner (Game/Tracker.lua also routes such a battleground to the end of the match before
+-- it ever asks to enter it). Neither the map nor the time can tell it apart from a new
+-- match on the same map entered right after the previous one (issue #43): without an
+-- instance ID (WoW Forever) the two look the same, and the next queue can pop within
+-- seconds.
 --
 -- Every function returns what it did ("opened", "continued", "closed", "updated") or nil
 -- when it changed nothing, so the caller can log it in debug mode. Snapshots are
