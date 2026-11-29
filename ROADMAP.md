@@ -28,7 +28,8 @@ Goal: every battleground is recorded automatically, and `/bgl` prints a summary 
 
 - [x] Detect the end of a match and record one entry per battleground:
   - map, date and time, duration, faction, character (name + realm)
-  - result: win, loss, draw, or left early (left before the match ended)
+  - result: win, loss, draw, or left early (left before the match ended); win and loss are
+    verified in game, draw and left early are not yet (see "Match detection" below)
 - [ ] Honor earned in the match: difference in the honor currency before and after
 - [x] Marks earned, derived from the result: defaults win 3, draw 1, loss 1, left early 0, configurable
 - [ ] Find out how the client reports the end of a match and a draw (see "Match detection" below)
@@ -66,7 +67,10 @@ Alterac Valley matches:
   queue slot state and the re-enter window, never proven to be the same match.
 - `GetBattlefieldWinner()` returns `nil` during the match and `1` after an Alliance win, so `1` =
   Alliance as expected, and `0` after a Horde win, so `0` = Horde. The value for a draw is still
-  unknown.
+  unknown. `Logic/Result.lua` compares the winner explicitly (`== 0`, `== 1`; any other non-nil
+  value is a draw), never by truthiness: `0` is truthy in Lua. If a draw also returned `0`, a draw
+  and a Horde win could not be told apart from the winner value alone, and draw detection would
+  need another signal (for example the final score or a system message).
 - `GetBattlefieldInstanceRunTime()` returns milliseconds inside the instance (for example
   `852405` near the end of a 14-minute match) and `0` outside it.
 - Honor is currency **1792** ("Honor Points", `maxQuantity` 25000) through
