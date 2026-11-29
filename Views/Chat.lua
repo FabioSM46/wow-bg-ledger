@@ -1,0 +1,216 @@
+-- Views/Chat.lua — /bgl: a short summary of the current character's battlegrounds in chat.
+--
+-- Views layer: it reads the store and the results of ns.Stats and turns them into chat
+-- lines. It computes no number itself (AGENTS.md: "A number shown anywhere is computed in
+-- layer 1"); it only formats them. Collect and FormatSummary take plain data and are
+-- tested with busted; only the slash handlers at the bottom read the game.
+--
+--   /bgl        totals, one line per map, today / this week / all time
+--   /bgl help   the list of commands
+local _, ns = ...
+
+local Chat = {}
+ns.Chat = Chat
+
+local Stats = assert(ns.Stats, "Logic/Stats.lua must be loaded before Views/Chat.lua")
+
+-- The one colour table of the chat view (AGENTS.md: colour signals state). Values are the
+-- AARRGGBB part of a |c escape. No other file of the view writes a colour literal.
+ns.Colors = {
+	win = "ff1eff00",
+	loss = "ffff2020",
+	neutral = "ffb0b0b0",
+}
+
+-- Maps printed at most; the rest is folded into one line, so the summary stays short.
+Chat.MAX_MAPS = 5
+
+Chat.EMPTY = "Play a battleground: it will be recorded automatically."
+
+local HELP = {
+	"/bgl: a summary of your battlegrounds",
+	"/bgl debug: toggle the log of battleground events",
+	"/bgl debug dump: print one snapshot of the game values",
+	"/bgl help: this list",
+}
+
+-- text wrapped in the colour of state, or text alone when the table has no such colour.
+local function paint(colors, state, text)
+	local color = type(colors) == "table" and colors[state] or nil
+	if type(color) ~= "string" then
+		return text
+	end
+	return "|c" .. color .. text .. "|r"
+end
+
+-- A name the game reported, made safe for chat: a pipe would start an escape sequence.
+local function plain(text)
+	return (string.gsub(tostring(text), "|", "||"))
+end
+
+-- A 0-1 ratio as a whole percentage, or "-" when there is none.
+local function percent(ratio)
+	if type(ratio) ~= "number" or ratio ~= ratio then
+		return "-"
+	end
+	return string.format("%d%%", math.floor(ratio * 100 + 0.5))
+end
+
+local function games(n)
+	return n == 1 and "1 game" or (n .. " games")
+end
+
+-- "3W 2L 1D 1 left", each part in the colour of its result.
+local function record(summary, colors, withNeutral)
+	local parts = {
+		paint(colors, "win", summary.wins .. "W"),
+		paint(colors, "loss", summary.losses .. "L"),
+	}
+	if withNeutral then
+		parts[#parts + 1] = paint(colors, "neutral", summary.draws .. "D")
+		parts[#parts + 1] = paint(colors, "neutral", summary.left .. " left")
+	end
+	return table.concat(parts, " ")
+end
+
+local function periodLine(label, summary)
+	return string.format(
+		"%s: %s, winrate %s, %d honor, %d marks",
+		label,
+		games(summary.games),
+		percent(summary.winrate),
+		summary.honor,
+		summary.marks
+	)
+end
+
+-- The numbers the summary shows, all computed by ns.Stats.
+--
+--   matches    the character's recorded matches (a list, may be empty)
+--   open       the match being recorded, or nil
+--   settings   BGLedgerDB.settings
+--   now        the current timestamp; dateTable = date("*t", now)
+-- Returns { total, byMap, today, week, open }; today and week are nil when the period
+-- bounds cannot be computed.
+function Chat.Collect(matches, open, settings, now, dateTable)
+	local data = {
+		total = Stats.Summarize(matches, settings),
+		byMap = Stats.ByMap(matches, settings),
+	}
+	local bounds = Stats.PeriodBounds(now, dateTable)
+	if bounds ~= nil then
+		data.today = Stats.Summarize(Stats.Filter(matches, bounds.today, nil), settings)
+		data.week = Stats.Summarize(Stats.Filter(matches, bounds.week, nil), settings)
+	end
+	if type(open) == "table" then
+		data.open = open
+	end
+	return data
+end
+
+-- The chat lines of the summary, from what Collect returns. Pure: returns a list of strings.
+function Chat.FormatSummary(data, colors)
+	local lines = {}
+	local open = data.open
+	if open ~= nil then
+		local map = type(open.map) == "string" and open.map ~= "" and plain(open.map) or "a battleground"
+		lines[#lines + 1] = "Recording a match on " .. map .. "."
+	end
+
+	local total = data.total
+	if total == nil or total.games == 0 then
+		if open == nil then
+			lines[#lines + 1] = Chat.EMPTY
+		end
+		return lines
+	end
+
+	lines[#lines + 1] = string.format(
+		"Total: %s, %s, winrate %s, %d honor, %d marks",
+		games(total.games),
+		record(total, colors, true),
+		percent(total.winrate),
+		total.honor,
+		total.marks
+	)
+
+	local byMap = data.byMap or {}
+	local shown = 0
+	for _, row in ipairs(byMap) do
+		if row.summary.games > 0 then
+			if shown == Chat.MAX_MAPS then
+				lines[#lines + 1] = string.format("  ...and %d more maps", #byMap - shown)
+				break
+			end
+			shown = shown + 1
+			lines[#lines + 1] = string.format(
+				"  %s: %s, %s, winrate %s",
+				plain(row.map),
+				games(row.summary.games),
+				record(row.summary, colors, false),
+				percent(row.summary.winrate)
+			)
+		end
+	end
+
+	if data.today ~= nil then
+		lines[#lines + 1] = periodLine("Today", data.today)
+	end
+	if data.week ~= nil then
+		lines[#lines + 1] = periodLine("This week", data.week)
+	end
+	lines[#lines + 1] = periodLine("All time", total)
+	return lines
+end
+
+function Chat.HelpLines()
+	local lines = {}
+	for i, line in ipairs(HELP) do
+		lines[i] = line
+	end
+	return lines
+end
+
+-- The first line carries the addon prefix, the others follow it unprefixed.
+local function printLines(lines)
+	for i, line in ipairs(lines) do
+		if i == 1 then
+			ns.Print(line)
+		else
+			DEFAULT_CHAT_FRAME:AddMessage(line)
+		end
+	end
+end
+
+-- The current character's entry in the store, or nil (not created before its first match,
+-- or no name and realm during a loading screen).
+local function currentChar(db)
+	if type(db.chars) ~= "table" then
+		return nil
+	end
+	local key = ns.Schema.CharKey(UnitName("player"), GetRealmName())
+	local char = key and db.chars[key]
+	if type(char) ~= "table" then
+		return nil
+	end
+	return char
+end
+
+local function summary()
+	local db = ns.db
+	if type(db) ~= "table" then
+		ns.Print("the saved data is not loaded yet.")
+		return
+	end
+	local char = currentChar(db)
+	local matches = char and type(char.matches) == "table" and char.matches or {}
+	local open = char and char.open or nil
+	local now = time()
+	printLines(Chat.FormatSummary(Chat.Collect(matches, open, db.settings, now, date("*t", now)), ns.Colors))
+end
+
+ns.Slash.Register("", summary)
+-- Exempt from the unusable-saved-data check: the list reads nothing.
+ns.Slash.Register("help", function()
+	printLines(Chat.HelpLines())
+end, true)
