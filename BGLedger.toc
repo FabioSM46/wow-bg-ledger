@@ -8,5 +8,6 @@
 # then the pure logic, then the game integration that uses both.
 Core.lua
 Logic\Result.lua
+Logic\Stats.lua
 Logic\Schema.lua
 Game\Slash.lua
