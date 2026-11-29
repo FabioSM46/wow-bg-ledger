@@ -14,3 +14,4 @@ Logic\Schema.lua
 Game\Slash.lua
 Game\Debug.lua
 Game\Tracker.lua
+Views\Chat.lua
