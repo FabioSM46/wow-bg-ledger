@@ -14,12 +14,12 @@ ns.ChartData = ChartData
 -- The summary field each bar metric reads.
 local METRIC = { winrate = "winrate", honor = "honor", marks = "marks" }
 
--- A real number: not nil, not a string, not NaN.
+-- A drawable number: not nil, not a string, not NaN, not infinite.
 local function isNumber(value)
-	return type(value) == "number" and value == value
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
 
--- A count read from a summary: a number, or 0 when it is missing.
+-- A count read from a summary: a finite number, or 0 when it is missing or not drawable.
 local function count(summary, field)
 	local value = summary[field]
 	if isNumber(value) then
@@ -102,7 +102,10 @@ end
 --
 -- Returns a dense array of { label = map, segments = { { key = "win", value },
 -- { key = "loss", value }, { key = "neutral", value } }, tooltip = { <lines> } } in the
--- byMap order. The segments of a bar sum to the map's games.
+-- byMap order. Each segment is the count the tooltip's W/L/D/Left line shows, so the bar
+-- and the tooltip always agree. For a Stats.ByMap row the segments sum to the map's games
+-- (Stats.Summarize counts a game and its result together); a row whose counts disagree with
+-- its games is drawn from the counts, and no segment is invented to fill the gap.
 function ChartData.StackedWL(byMap)
 	local bars = {}
 	eachRow(byMap, function(map, summary)
@@ -146,8 +149,7 @@ function ChartData.Scale(values, opts)
 	if not ratio and type(values) == "table" then
 		local largest
 		for _, value in pairs(values) do
-			-- An infinite value has no readable step: it is ignored like a nil.
-			if isNumber(value) and value < math.huge and (largest == nil or value > largest) then
+			if isNumber(value) and (largest == nil or value > largest) then
 				largest = value
 			end
 		end

@@ -61,6 +61,22 @@ describe("ChartData", function()
 			assert.are.same({ 25, 5, 0 }, { bars[1].value, bars[2].value, bars[3].value })
 		end)
 
+		it("treats infinite values as not drawable", function()
+			local data = {
+				row(
+					"Warsong Gulch",
+					{ games = 1, wins = 1, winrate = math.huge, honor = math.huge, marks = -math.huge }
+				),
+			}
+			assert.is_nil(ChartData.PerMap(data, "winrate")[1].value)
+			assert.are.equal(0, ChartData.PerMap(data, "honor")[1].value)
+			assert.are.equal(0, ChartData.PerMap(data, "marks")[1].value)
+			local lines = ChartData.PerMap(data, "honor")[1].tooltip
+			assert.are.equal("Winrate: no data", lines[4])
+			assert.are.equal("Honor: 0", lines[5])
+			assert.are.equal("Marks: 0", lines[6])
+		end)
+
 		it("returns an empty array for an unknown metric", function()
 			assert.are.same({}, ChartData.PerMap(byMap(), "games"))
 			assert.are.same({}, ChartData.PerMap(byMap(), nil))
@@ -139,6 +155,25 @@ describe("ChartData", function()
 			end
 		end)
 
+		it("draws the counts the tooltip shows when they disagree with games", function()
+			local bars = ChartData.StackedWL({
+				row("Warsong Gulch", { games = 12, wins = 2, losses = 1, draws = "x", left = 0 / 0 }),
+				{ map = "Arathi Basin", summary = { games = 4 } },
+			})
+			assert.are.same({
+				{ key = "win", value = 2 },
+				{ key = "loss", value = 1 },
+				{ key = "neutral", value = 0 },
+			}, bars[1].segments)
+			assert.are.equal("W/L/D/Left: 2/1/0/0", bars[1].tooltip[3])
+			assert.are.same({
+				{ key = "win", value = 0 },
+				{ key = "loss", value = 0 },
+				{ key = "neutral", value = 0 },
+			}, bars[2].segments)
+			assert.are.equal("W/L/D/Left: 0/0/0/0", bars[2].tooltip[3])
+		end)
+
 		it("returns an empty array for no data", function()
 			assert.are.same({}, ChartData.StackedWL({}))
 			assert.are.same({}, ChartData.StackedWL(nil))
@@ -182,7 +217,7 @@ describe("ChartData", function()
 		end)
 
 		it("ignores values that are not finite numbers", function()
-			assert.are.equal(10, maxOf({ 7, "99", 0 / 0, math.huge }))
+			assert.are.equal(10, maxOf({ 7, "99", 0 / 0, math.huge, -math.huge }))
 		end)
 
 		it("gives the unit axis for all-nil or no input", function()
