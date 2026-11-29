@@ -134,8 +134,23 @@ function Schema.Migrate(db)
 	return db, nil
 end
 
+-- The nine frame anchor points, the only values SetPoint accepts for point and
+-- relativePoint: anything else makes the window fail when it is created.
+local VALID_POINTS = {
+	TOPLEFT = true,
+	TOP = true,
+	TOPRIGHT = true,
+	LEFT = true,
+	CENTER = true,
+	RIGHT = true,
+	BOTTOMLEFT = true,
+	BOTTOM = true,
+	BOTTOMRIGHT = true,
+}
+
 -- Returns db.settings.window, creating it (and settings) from the defaults when missing
--- or not a table. A field of the wrong type, or a tab outside Schema.VALID_TABS, is reset
+-- or not a table. A field of the wrong type, an anchor that is not one of the nine frame
+-- points, or a tab outside Schema.VALID_TABS, is reset
 -- to its default in place, so the window can read every field without checking it.
 -- Returns nil when db is not a table.
 function Schema.WindowSettings(db)
@@ -153,7 +168,7 @@ function Schema.WindowSettings(db)
 
 	local defaults = windowDefaults()
 	for _, key in ipairs({ "point", "relativePoint" }) do
-		if type(window[key]) ~= "string" or window[key] == "" then
+		if not VALID_POINTS[window[key]] then
 			window[key] = defaults[key]
 		end
 	end

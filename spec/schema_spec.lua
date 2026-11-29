@@ -370,6 +370,25 @@ describe("Schema", function()
 			assert.are.equal(0, window.y)
 		end)
 
+		it("resets an anchor that is not one of the nine frame points", function()
+			local db = { settings = { window = { point = "CENTERX", relativePoint = "center", x = 5, y = 6 } } }
+			local window = Schema.WindowSettings(db)
+			assert.are.equal("CENTER", window.point)
+			assert.are.equal("CENTER", window.relativePoint)
+			assert.are.equal(5, window.x)
+		end)
+
+		it("keeps every valid anchor", function()
+			local points =
+				{ "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+			for _, point in ipairs(points) do
+				local db = { settings = { window = { point = point, relativePoint = point } } }
+				local window = Schema.WindowSettings(db)
+				assert.are.equal(point, window.point)
+				assert.are.equal(point, window.relativePoint)
+			end
+		end)
+
 		it("leaves the matches alone", function()
 			local db = Schema.Migrate(v1Store())
 			db.settings.window = nil
