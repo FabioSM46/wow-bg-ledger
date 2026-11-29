@@ -39,6 +39,40 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	end
 end)
 
+-- Addon-internal messages: the game integration announces that something changed and the
+-- views listen, so the game layer never calls a view directly.
+--
+--   ns.Listen(message, fn)   fn(message, ...) runs on every ns.Notify(message, ...)
+--   ns.Notify(message, ...)  runs the listeners in registration order
+--
+-- Messages: "matchesChanged" (Game/Tracker.lua, after a match is opened, continued,
+-- closed or its honor updated). A listener that raises is reported through the game's
+-- error handler and does not stop the others, nor the caller: a view bug must never stop
+-- a match from being recorded.
+local listeners = {}
+
+function ns.Listen(message, fn)
+	local list = listeners[message]
+	if list == nil then
+		list = {}
+		listeners[message] = list
+	end
+	list[#list + 1] = fn
+end
+
+function ns.Notify(message, ...)
+	local list = listeners[message]
+	if list == nil then
+		return
+	end
+	for i = 1, #list do
+		local ok, err = pcall(list[i], message, ...)
+		if not ok and type(geterrorhandler) == "function" then
+			pcall(geterrorhandler(), err)
+		end
+	end
+end
+
 -- One line in the default chat frame, prefixed with the addon name.
 function ns.Print(message)
 	DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99BG Ledger|r: " .. tostring(message))

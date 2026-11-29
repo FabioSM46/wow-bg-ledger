@@ -297,6 +297,24 @@ describe("match tracker", function()
 		assert.is_nil(char().open)
 	end)
 
+	it("notifies matchesChanged after each Session outcome, and a listener bug records anyway", function()
+		local notified = 0
+		ns.Listen("matchesChanged", function()
+			notified = notified + 1
+		end)
+		ns.Listen("matchesChanged", function()
+			error("view bug")
+		end)
+		enterBattleground()
+		assert.is_true(notified >= 1)
+		local opened = notified
+		bg.now, bg.honor = 1300, 520
+		portOut()
+		assert.is_true(notified > opened)
+		assert.are.equal("left", char().matches[1].result)
+		assert.is_true(#game.errors >= 2)
+	end)
+
 	it("records the real result when the player ports out after the winner", function()
 		enterBattleground()
 		bg.winner = 1
