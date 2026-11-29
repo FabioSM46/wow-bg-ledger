@@ -20,5 +20,6 @@ Game\Debug.lua
 Game\Tracker.lua
 Views\Colors.lua
 Views\Window.lua
+Views\Filters.lua
 Views\History.lua
 Views\Chat.lua
