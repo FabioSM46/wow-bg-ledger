@@ -50,6 +50,31 @@ To be verified in game with a debug mode (`/bgl debug`) that logs the raw events
 - Same match after a rejoin: compare the battleground instance ID (from `GetBattlefieldStatus`) and the map with the open entry; an open entry is closed as "left early" only when the queue slot no longer shows that match as active (not on a simple disconnect)
 - Duration: `GetBattlefieldInstanceRunTime()` if available, otherwise our own timer
 
+#### Verified in game
+
+Observed on the WoW Forever client (interface 16001) with `/bgl debug dump`, in and after
+Alterac Valley matches:
+
+- `GetRealmName()` returns an empty string. The realm is read from the second return of
+  `UnitFullName("player")` instead (issue #37); with no realm at all, a character is keyed by its
+  name alone.
+- `IsInInstance()` returns `true, "pvp"` inside a battleground and `false, "none"` outside.
+- `GetBattlefieldStatus(1)` returns `"active", "<map name>", 0` during a match: the map name is
+  reliable, but the third return is `0`, not an instance ID. Rejoin detection falls back to the
+  map alone (the provisional rule in `Logic/Session.lua`).
+- `GetBattlefieldWinner()` returns `nil` during the match and `1` after an Alliance win, so `1` =
+  Alliance as expected. The value for a draw is still unknown.
+- `GetBattlefieldInstanceRunTime()` returns milliseconds inside the instance (for example
+  `852405` near the end of a 14-minute match) and `0` outside it.
+- Honor is currency **1792** ("Honor Points", `maxQuantity` 25000) through
+  `C_CurrencyInfo.GetCurrencyInfo`; IDs 392 and 1901 return nothing and `GetHonorCurrency` does
+  not exist. `GetPVPSessionStats` and `GetPVPLifetimeStats` exist.
+- `GetNumBattlefieldScores()` returns every row (80 in Alterac Valley) and `GetBattlefieldScore`
+  exists, but the player's own row is not found by name yet (issue #39).
+- `CreateLine` and `CreateTexture` exist on a plain `Frame`, so the line charts of v0.3 can use
+  real lines.
+- Every event the addon registers exists on this client.
+
 ## v0.2 — Window
 
 - [ ] Window with the match history (sortable table)
@@ -98,6 +123,9 @@ WoW has no built-in chart widget, so the addon draws its own:
 ## Open questions
 
 - What does `GetBattlefieldWinner()` return for a draw on WoW Forever? Verify with `/bgl debug`.
-- Does `GetBattlefieldStatus` return a usable instance ID for rejoin detection?
-- Currency ID of honor on WoW Forever (for `C_CurrencyInfo.GetCurrencyInfo`).
-- Does the WoW Forever client support `CreateLine` (needed for line charts)?
+- How long does the client keep the player in a finished battleground? The re-enter window in
+  `Logic/Session.lua` (`REENTER_WINDOW`, 150 s) assumes about two minutes.
+- Which field identifies the player's own scoreboard row (issue #39)?
+
+Answered in game (see "Verified in game" above): there is no usable instance ID in
+`GetBattlefieldStatus`, honor is currency 1792, and `CreateLine` is supported.
