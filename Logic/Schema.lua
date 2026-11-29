@@ -38,11 +38,14 @@ function Schema.Defaults()
 end
 
 -- Copies every default the target lacks, recursing into tables both sides hold.
--- An existing value is never replaced, whatever its type.
+-- An existing value is kept, with one exception: where the defaults hold a table (the
+-- containers settings, settings.marks, chars) and the store holds something else, the
+-- container is rebuilt. A scalar there holds no recorded match, and leaving it would make
+-- every reader of ns.db fail; a real matches list is always a table and is never touched.
 local function fillMissing(target, defaults)
 	for key, value in pairs(defaults) do
 		local current = target[key]
-		if current == nil then
+		if current == nil or (type(value) == "table" and type(current) ~= "table") then
 			if type(value) == "table" then
 				local copy = {}
 				fillMissing(copy, value)

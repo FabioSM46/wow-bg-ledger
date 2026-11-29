@@ -31,17 +31,19 @@ end
 function Slash.Dispatch(message)
 	local name, args = string.match(message or "", "^%s*(%S*)%s*(.-)%s*$")
 	name = string.lower(name)
+	-- Checked before any route: every handler can rely on ns.db. A subcommand that must
+	-- work with unusable saved data needs an explicit exemption here.
+	if ns.dbError ~= nil then
+		ns.Print("cannot use the saved data: " .. ns.dbError .. ".")
+		return
+	end
 	local fn = routes[name]
 	if fn ~= nil then
 		fn(args)
 		return
 	end
 	if name == "" then
-		if ns.dbError ~= nil then
-			ns.Print("cannot use the saved data: " .. ns.dbError .. ".")
-		else
-			ns.Print("nothing recorded yet. Play a battleground and it is recorded automatically.")
-		end
+		ns.Print("nothing recorded yet. Play a battleground and it is recorded automatically.")
 		return
 	end
 	local names = knownCommands()

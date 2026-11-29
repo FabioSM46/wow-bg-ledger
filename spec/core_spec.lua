@@ -91,6 +91,19 @@ describe("Core and Slash", function()
 			assert.are.equal(0, #game.chat)
 		end)
 
+		it("reports unusable saved data before running any handler", function()
+			game.setGlobal("BGLedgerDB", { schemaVersion = 99 })
+			game.fire("ADDON_LOADED", "BGLedger")
+			local called = false
+			ns.Slash.Register("", function()
+				called = true
+			end)
+			game.global("SlashCmdList").BGLEDGER("")
+			assert.is_false(called)
+			assert.are.equal(2, #game.chat)
+			assert.truthy(game.chat[2]:find("cannot use the saved data", 1, true))
+		end)
+
 		it("names the known commands for an unknown one", function()
 			ns.Slash.Register("debug", function() end)
 			game.global("SlashCmdList").BGLEDGER("nope")

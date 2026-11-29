@@ -87,6 +87,22 @@ describe("Schema", function()
 			assert.is_false(db.settings.winrateCountsDrawsAndLeaves)
 		end)
 
+		it("rebuilds a container that is not a table and keeps the recorded matches", function()
+			local saved = v1Store()
+			saved.settings.marks = 5
+			local db, problem = Schema.Migrate(saved)
+			assert.is_nil(problem)
+			assert.are.same({ win = 3, draw = 1, loss = 1, left = 0 }, db.settings.marks)
+			assert.is_true(db.settings.debug)
+			assert.are.equal(2, #db.chars["Thrall-Earthfury"].matches)
+
+			for _, broken in ipairs({ { schemaVersion = 1, settings = "oops" }, { schemaVersion = 1, chars = 5 } }) do
+				db, problem = Schema.Migrate(broken)
+				assert.is_nil(problem)
+				assert.are.same(Schema.Defaults(), db)
+			end
+		end)
+
 		it("leaves a newer store untouched and reports it", function()
 			local saved = { schemaVersion = 99, chars = { ["A-B"] = { matches = { { result = "win" } } } } }
 			local before = helper.copy(saved)
