@@ -67,8 +67,8 @@ Alterac Valley matches:
   queue slot state and the re-enter window, never proven to be the same match.
 - `GetBattlefieldWinner()` returns `nil` during the match and `1` after an Alliance win, so `1` =
   Alliance as expected, and `0` after a Horde win, so `0` = Horde. The value for a draw is still
-  unknown. `Logic/Result.lua` compares the winner explicitly (`== 0`, `== 1`; any other non-nil
-  value is a draw), never by truthiness: `0` is truthy in Lua. If a draw also returned `0`, a draw
+  unknown. `Logic/Result.lua` maps the winner through an explicit table (`0` Horde, `1` Alliance;
+  any other non-nil value is a draw), never by truthiness: `0` is truthy in Lua. If a draw also returned `0`, a draw
   and a Horde win could not be told apart from the winner value alone, and draw detection would
   need another signal (for example the final score or a system message).
 - `GetBattlefieldInstanceRunTime()` returns milliseconds inside the instance (for example
