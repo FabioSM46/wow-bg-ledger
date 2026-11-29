@@ -26,16 +26,17 @@ Battlegrounds (source: https://www.wowhead.com/forever/zones/battlegrounds):
 
 Goal: every battleground is recorded automatically, and `/bgl` prints a summary in chat.
 
-- [ ] Detect the end of a match and record one entry per battleground:
+- [x] Detect the end of a match and record one entry per battleground:
   - map, date and time, duration, faction, character (name + realm)
-  - result: win, loss, draw, or left early (left before the match ended)
+  - result: win, loss, draw, or left early (left before the match ended); win and loss are
+    verified in game, draw and left early are not yet (see "Match detection" below)
 - [ ] Honor earned in the match: difference in the honor currency before and after
-- [ ] Marks earned, derived from the result: defaults win 3, draw 1, loss 1, left early 0, configurable
+- [x] Marks earned, derived from the result: defaults win 3, draw 1, loss 1, left early 0, configurable
 - [ ] Find out how the client reports the end of a match and a draw (see "Match detection" below)
 - [ ] Rejoining the same battleground (after a disconnect, crash or `/reload`) continues the same entry instead of creating a new one
-- [ ] Your own scoreboard line at the end: killing blows, honorable kills, deaths
-- [ ] Persist everything in SavedVariables, per character
-- [ ] `/bgl`: summary in chat
+- [x] Your own scoreboard line at the end: killing blows, honorable kills, deaths
+- [x] Persist everything in SavedVariables, per character
+- [x] `/bgl`: summary in chat
   - totals: games, W/L, winrate, honor, marks
   - winrate per map
   - periods: today, this week, all time
@@ -66,15 +67,21 @@ Alterac Valley matches:
   queue slot state, never proven to be the same match. A new entry is never opened inside a
   battleground that already has a winner (issue #43).
 - `GetBattlefieldWinner()` returns `nil` during the match and `1` after an Alliance win, so `1` =
-  Alliance as expected. No Horde win has been observed yet, so `0` = Horde is still unverified,
-  and so is the value for a draw.
+  Alliance as expected, and `0` after a Horde win, so `0` = Horde. The value for a draw is still
+  unknown. `Logic/Result.lua` maps the winner through an explicit table (`0` Horde, `1` Alliance;
+  any other non-nil value is a draw), never by truthiness: `0` is truthy in Lua. If a draw also returned `0`, a draw
+  and a Horde win could not be told apart from the winner value alone, and draw detection would
+  need another signal (for example the final score or a system message).
 - `GetBattlefieldInstanceRunTime()` returns milliseconds inside the instance (for example
   `852405` near the end of a 14-minute match) and `0` outside it.
 - Honor is currency **1792** ("Honor Points", `maxQuantity` 25000) through
   `C_CurrencyInfo.GetCurrencyInfo`; IDs 392 and 1901 return nothing and `GetHonorCurrency` does
   not exist. `GetPVPSessionStats` and `GetPVPLifetimeStats` exist.
-- `GetNumBattlefieldScores()` returns every row (80 in Alterac Valley) and `GetBattlefieldScore`
-  exists, but the player's own row is not found by name yet (issue #39).
+- `GetNumBattlefieldScores()` returns every row (80 in Alterac Valley). `C_PvP.GetScoreInfo(i)`
+  exists and returns a table with `name`, `guid`, `killingBlows`, `honorableKills` and `deaths`;
+  the own row is found by `guid == UnitGUID("player")` (`Player-<server>-<hex>` on both sides,
+  issue #39). `GetBattlefieldScore(i)` also exists, with name, killing blows, honorable kills and
+  deaths as its first four returns.
 - `CreateLine` and `CreateTexture` exist on a plain `Frame`, so the line charts of v0.3 can use
   real lines.
 - Every event the addon registers exists on this client.
@@ -126,15 +133,14 @@ WoW has no built-in chart widget, so the addon draws its own:
 
 ## Open questions
 
-- What does `GetBattlefieldWinner()` return for a Horde win (expected `0`) and for a draw on
-  WoW Forever? Verify with `/bgl debug`.
+- What does `GetBattlefieldWinner()` return for a draw on WoW Forever? Verify with `/bgl debug`.
 - Does `GetBattlefieldWinner()` stay non-nil inside a finished battleground until the player is
   out of it, `/reload` included? A finished battleground is told from a new one on the same map
   by the winner alone (issue #43: the old 150 s re-enter window dropped back-to-back Alterac
   Valley matches), and a new entry also needs an active queue slot.
 - Without an instance ID, how often does map-only rejoin detection attach an entry to the wrong
   match (for example two Alterac Valley matches in a row)?
-- Which field identifies the player's own scoreboard row (issue #39)?
 
 Answered in game (see "Verified in game" above): there is no usable instance ID in
-`GetBattlefieldStatus`, honor is currency 1792, and `CreateLine` is supported.
+`GetBattlefieldStatus`, honor is currency 1792, `CreateLine` is supported, `0` = Horde, and the
+own scoreboard row is identified by its GUID.
