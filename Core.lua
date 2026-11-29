@@ -1,0 +1,54 @@
+-- Core.lua — the event dispatcher and the loading of BGLedgerDB.
+--
+-- Game integration layer. One frame receives every event the addon listens to and
+-- hands it to the handlers registered with ns.On.
+local addonName, ns = ...
+
+local frame = CreateFrame("Frame")
+local handlers = {}
+
+-- Registers handler(event, ...) for a game event. Several handlers can share an event;
+-- they run in registration order, with the event's arguments as the game reports them.
+function ns.On(event, handler)
+	local list = handlers[event]
+	if list == nil then
+		list = {}
+		handlers[event] = list
+		frame:RegisterEvent(event)
+	end
+	list[#list + 1] = handler
+end
+
+frame:SetScript("OnEvent", function(_, event, ...)
+	local list = handlers[event]
+	if list == nil then
+		return
+	end
+	-- The count is read once: a handler registered during dispatch runs from the next event.
+	for i = 1, #list do
+		list[i](event, ...)
+	end
+end)
+
+-- One line in the default chat frame, prefixed with the addon name.
+function ns.Print(message)
+	DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99BG Ledger|r: " .. tostring(message))
+end
+
+-- ns.db is the migrated store, set while this addon's ADDON_LOADED is dispatched, so
+-- handlers of later events (PLAYER_LOGIN onwards) can read it. When the saved data
+-- cannot be used, ns.db stays nil and ns.dbError holds the reason: the data is kept
+-- as it is and nothing is recorded in this session.
+ns.On("ADDON_LOADED", function(_, loaded)
+	if loaded ~= addonName or ns.db ~= nil or ns.dbError ~= nil then
+		return
+	end
+	local db, problem = ns.Schema.Migrate(BGLedgerDB)
+	if problem ~= nil then
+		ns.dbError = problem
+		ns.Print("cannot use the saved data: " .. problem .. ". Nothing will be recorded until it is fixed.")
+		return
+	end
+	BGLedgerDB = db
+	ns.db = db
+end)

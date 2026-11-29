@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: BG Ledger
+## Notes: A permanent record of your battlegrounds: results, honor, marks and statistics.
+## Version: 0.1.0
+## SavedVariables: BGLedgerDB
+
+# Load order: the dispatcher first (every later file registers through ns.On),
+# then the pure logic, then the game integration that uses both.
+Core.lua
+Logic\Schema.lua
+Game\Slash.lua

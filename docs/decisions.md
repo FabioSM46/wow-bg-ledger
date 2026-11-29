@@ -51,3 +51,11 @@ existing library is proven to work on WoW Forever and is maintained.
 Issues, skills, CI, DeepSeek review, labeller, iteration lifecycle and release come from
 wow-don, adapted to a Lua addon: the gates are luacheck, StyLua and busted, and a release is a
 zip with a single `BGLedger/` folder.
+
+## D9 — One account-wide store, matches kept per character
+
+The addon saves a single account-wide `BGLedgerDB` (`## SavedVariables`, not
+`SavedVariablesPerCharacter`). Matches are kept per character under `chars["Name-Realm"]`
+(`Schema.CharKey`), next to the account-wide `settings`. Account-wide totals (v0.4) read every
+character from the same table, so they need no migration. The store carries `schemaVersion`;
+`Logic/Schema.lua` holds the shape, the defaults and the migration chain.
