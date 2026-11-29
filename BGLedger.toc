@@ -7,6 +7,7 @@
 # Load order: the dispatcher first (every later file registers through ns.On),
 # then the pure logic, then the game integration that uses both.
 Core.lua
+Logic\Result.lua
 Logic\Schema.lua
 Game\Slash.lua
 Game\Debug.lua

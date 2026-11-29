@@ -11,6 +11,9 @@ local _, ns = ...
 local Schema = {}
 ns.Schema = Schema
 
+-- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
+local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
+
 Schema.VERSION = 1
 
 -- One account-wide store, matches kept per character (D9).
@@ -19,17 +22,22 @@ Schema.VERSION = 1
 --   {
 --     schemaVersion = 1,
 --     settings = {
---       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3
+--       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
 --       debug = false,
 --     },
 --     chars = { ["Name-Realm"] = { matches = {}, open = nil } },
 --   }
+-- Returns a new table on every call: the marks are copied, never Result.DEFAULT_MARKS itself.
 function Schema.Defaults()
+	local marks = {}
+	for result, value in pairs(Result.DEFAULT_MARKS) do
+		marks[result] = value
+	end
 	return {
 		schemaVersion = Schema.VERSION,
 		settings = {
-			marks = { win = 3, draw = 1, loss = 1, left = 0 },
+			marks = marks,
 			winrateCountsDrawsAndLeaves = true,
 			debug = false,
 		},

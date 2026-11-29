@@ -1,13 +1,13 @@
 local helper = require("spec.helper")
 
--- Core.lua, Logic/Schema.lua and Game/Slash.lua against stubbed game globals, in the
+-- Core.lua, Logic/Result.lua, Logic/Schema.lua and Game/Slash.lua against stubbed game globals, in the
 -- order BGLedger.toc loads them.
 describe("Core and Slash", function()
 	local game, ns
 
 	before_each(function()
 		game = helper.stubGame()
-		ns = helper.load({ "Core.lua", "Logic/Schema.lua", "Game/Slash.lua" })
+		ns = helper.load({ "Core.lua", "Logic/Result.lua", "Logic/Schema.lua", "Game/Slash.lua" })
 	end)
 
 	after_each(function()

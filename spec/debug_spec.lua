@@ -3,6 +3,7 @@ local helper = require("spec.helper")
 -- Game/Debug.lua against stubbed game globals, loaded after the files BGLedger.toc lists
 -- before it. The battleground APIs are absent unless a test installs them.
 describe("/bgl debug", function()
+	local FILES = { "Core.lua", "Logic/Result.lua", "Logic/Schema.lua", "Game/Slash.lua", "Game/Debug.lua" }
 	local game, ns
 	local API = {
 		"C_CurrencyInfo",
@@ -37,7 +38,7 @@ describe("/bgl debug", function()
 		for _, name in ipairs(API) do
 			game.setGlobal(name, nil)
 		end
-		ns = helper.load({ "Core.lua", "Logic/Schema.lua", "Game/Slash.lua", "Game/Debug.lua" })
+		ns = helper.load(FILES)
 	end)
 
 	after_each(function()
@@ -67,7 +68,7 @@ describe("/bgl debug", function()
 			game.restore()
 			game = helper.stubGame()
 			game.setGlobal("BGLedgerDB", saved)
-			ns = helper.load({ "Core.lua", "Logic/Schema.lua", "Game/Slash.lua", "Game/Debug.lua" })
+			ns = helper.load(FILES)
 			game.fire("ADDON_LOADED", "BGLedger")
 			assert.is_true(ns.Debug.IsOn())
 		end)
