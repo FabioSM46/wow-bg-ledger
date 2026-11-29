@@ -24,3 +24,4 @@ Views\Charts.lua
 Views\Filters.lua
 Views\Chat.lua
 Views\Summary.lua
+Views\ChartsTab.lua
