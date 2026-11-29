@@ -9,6 +9,7 @@
 Core.lua
 Logic\Result.lua
 Logic\Stats.lua
+Logic\Query.lua
 Logic\Session.lua
 Logic\Schema.lua
 Game\Slash.lua
