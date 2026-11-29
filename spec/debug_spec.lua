@@ -3,10 +3,21 @@ local helper = require("spec.helper")
 -- Game/Debug.lua against stubbed game globals, loaded after the files BGLedger.toc lists
 -- before it. The battleground APIs are absent unless a test installs them.
 describe("/bgl debug", function()
-	local FILES = { "Core.lua", "Logic/Result.lua", "Logic/Schema.lua", "Game/Slash.lua", "Game/Debug.lua" }
+	local FILES = {
+		"Core.lua",
+		"Logic/Result.lua",
+		"Logic/Stats.lua",
+		"Logic/Scoreboard.lua",
+		"Logic/Session.lua",
+		"Logic/Schema.lua",
+		"Game/Slash.lua",
+		"Game/Debug.lua",
+		"Game/Tracker.lua",
+	}
 	local game, ns
 	local API = {
 		"C_CurrencyInfo",
+		"C_PvP",
 		"GetBattlefieldInstanceRunTime",
 		"GetBattlefieldScore",
 		"GetBattlefieldStatus",
@@ -20,6 +31,7 @@ describe("/bgl debug", function()
 		"GetRealmName",
 		"IsInInstance",
 		"UnitFullName",
+		"UnitGUID",
 		"UnitName",
 	}
 
@@ -274,7 +286,10 @@ describe("/bgl debug", function()
 				return frame
 			end)
 			bgl("debug dump")
-			assert.truthy(chatContains('scoreboard: own row 2 of 2 ("Me", 4, 5, 6, 120)'))
+			assert.truthy(chatContains("scoreboard: 2 rows; C_PvP.GetScoreInfo n/a, UnitGUID n/a"))
+			assert.truthy(chatContains('scoreboard: GetBattlefieldScore(1) ("Other-Realm", 1, 2, 3)'))
+			assert.truthy(chatContains("scoreboard: C_PvP.GetScoreInfo(1) n/a"))
+			assert.truthy(chatContains("scoreboard: own row 2 of 2 found by GetBattlefieldScore (name): 4, 5, 6"))
 			assert.truthy(chatContains('GetCurrencyInfo(1901) ({name="Honor", quantity=50})'))
 			assert.truthy(chatContains("GetCurrencyInfo(392) ()"))
 			assert.truthy(chatContains('currency list 2 {name="Honor Points", quantity=50} link=("currency:1901:2")'))
@@ -318,7 +333,51 @@ describe("/bgl debug", function()
 				error("boom")
 			end)
 			bgl("debug dump")
-			assert.truthy(chatContains("own row not found among 2 rows (GetBattlefieldScore error)"))
+			assert.truthy(
+				chatContains("own row not found among 2 rows (C_PvP.GetScoreInfo n/a, GetBattlefieldScore error)")
+			)
+		end)
+
+		it("prints row 1 of C_PvP.GetScoreInfo and the GUID match, and no other row", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.setGlobal("UnitName", function()
+				return "Me"
+			end)
+			game.setGlobal("UnitGUID", function()
+				return "Player-1-0001"
+			end)
+			game.setGlobal("GetNumBattlefieldScores", function()
+				return 3
+			end)
+			local infos = {
+				{
+					name = "First-Realm",
+					guid = "Player-1-0009",
+					killingBlows = 1,
+					honorableKills = 2,
+					deaths = 3,
+					extra = 9,
+				},
+				{ name = "Second-Realm", guid = "Player-1-0008", killingBlows = 0, honorableKills = 0, deaths = 0 },
+				{ name = "Renamed", guid = "Player-1-0001", killingBlows = 7, honorableKills = 8, deaths = 9 },
+			}
+			game.setGlobal("C_PvP", {
+				GetScoreInfo = function(i)
+					return infos[i]
+				end,
+			})
+			bgl("debug dump")
+			assert.truthy(chatContains("scoreboard: 3 rows; C_PvP.GetScoreInfo present, UnitGUID present"))
+			assert.truthy(chatContains("scoreboard: GetBattlefieldScore(1) n/a"))
+			assert.truthy(
+				chatContains(
+					'C_PvP.GetScoreInfo(1) {name="First-Realm", guid="Player-1-0009", '
+						.. "killingBlows=1, honorableKills=2, deaths=3}"
+				)
+			)
+			assert.truthy(chatContains("own row 3 of 3 found by C_PvP.GetScoreInfo (guid): 7, 8, 9"))
+			assert.is_false(chatContains("Second-Realm"))
+			assert.is_false(chatContains("extra"))
 		end)
 
 		it("says when the own scoreboard row is missing", function()
@@ -330,7 +389,10 @@ describe("/bgl debug", function()
 				return 0
 			end)
 			bgl("debug dump")
-			assert.truthy(chatContains("own row not found among 0 rows (GetBattlefieldScore n/a)"))
+			assert.truthy(
+				chatContains("own row not found among 0 rows (C_PvP.GetScoreInfo n/a, GetBattlefieldScore n/a)")
+			)
+			assert.is_false(chatContains("GetBattlefieldScore(1)"))
 		end)
 	end)
 end)

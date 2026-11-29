@@ -21,6 +21,7 @@ globals = {
 -- after checking it exists on WoW Forever (interface 16001).
 read_globals = {
   "C_CurrencyInfo",
+  "C_PvP",
   "C_Timer",
   "CreateFrame",
   "DEFAULT_CHAT_FRAME",
@@ -44,6 +45,7 @@ read_globals = {
   "UnitFactionGroup",
   "UIParent",
   "UnitFullName",
+  "UnitGUID",
   "UnitName",
   "time",
   "date",

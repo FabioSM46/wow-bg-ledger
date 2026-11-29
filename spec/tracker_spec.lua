@@ -7,6 +7,7 @@ describe("match tracker", function()
 		"Core.lua",
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
+		"Logic/Scoreboard.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",
@@ -15,6 +16,7 @@ describe("match tracker", function()
 	}
 	local API = {
 		"C_CurrencyInfo",
+		"C_PvP",
 		"C_Timer",
 		"GetBattlefieldInstanceRunTime",
 		"GetBattlefieldScore",
@@ -28,6 +30,7 @@ describe("match tracker", function()
 		"IsInInstance",
 		"RequestBattlefieldScoreData",
 		"UnitFactionGroup",
+		"UnitGUID",
 		"UnitName",
 		"time",
 	}
@@ -238,6 +241,62 @@ describe("match tracker", function()
 		game.fire("UPDATE_BATTLEFIELD_SCORE")
 		assert.are.equal("loss", char().matches[1].result)
 		assert.are.equal(3, char().matches[1].score.honorableKills)
+	end)
+
+	it("finds the own row by GUID when only C_PvP.GetScoreInfo exists", function()
+		game.setGlobal("GetBattlefieldScore", nil)
+		game.setGlobal("UnitGUID", function(unit)
+			return unit == "player" and "Player-1-0001" or nil
+		end)
+		game.setGlobal("C_PvP", {
+			GetScoreInfo = function(i)
+				local row = bg.scores[i]
+				return row
+					and { name = row[1], guid = row[5], killingBlows = row[2], honorableKills = row[3], deaths = row[4] }
+			end,
+		})
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester-OtherRealm", 9, 9, 9, "Player-2-0002" }, { "Renamed", 3, 7, 1, "Player-1-0001" } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.equal(1, #char().matches)
+		assert.are.same({ killingBlows = 3, honorableKills = 7, deaths = 1 }, char().matches[1].score)
+	end)
+
+	it("finds the own row as Name-OtherRealm when only GetBattlefieldScore exists", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Other-OtherRealm", 1, 1, 1 }, { 42, 1, 1, 1 }, { "Tester-OtherRealm", 5, 6, 7 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.equal(1, #char().matches)
+		assert.are.same({ killingBlows = 5, honorableKills = 6, deaths = 7 }, char().matches[1].score)
+	end)
+
+	it("falls back to GetBattlefieldScore when C_PvP.GetScoreInfo reports no rows", function()
+		game.setGlobal("C_PvP", {
+			GetScoreInfo = function()
+				return nil
+			end,
+		})
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester", 2, 4, 6 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.same({ killingBlows = 2, honorableKills = 4, deaths = 6 }, char().matches[1].score)
+	end)
+
+	it("reports the reader and the method that found the own row", function()
+		bg.scores = { { "Tester-OtherRealm", 5, 6, 7 } }
+		local score, source, method, index, rows = ns.Tracker.FindOwnScore()
+		assert.are.same({ killingBlows = 5, honorableKills = 6, deaths = 7 }, score)
+		assert.are.same({ "GetBattlefieldScore", "baseName", 1, 1 }, { source, method, index, rows })
+		bg.scores = { { "Other", 1, 1, 1 } }
+		local missing, noSource, noMethod, noIndex, size = ns.Tracker.FindOwnScore()
+		assert.is_nil(missing)
+		assert.is_nil(noSource)
+		assert.is_nil(noMethod)
+		assert.is_nil(noIndex)
+		assert.are.equal(1, size)
 	end)
 
 	it("records the end without a scoreboard line when the row never arrives", function()
