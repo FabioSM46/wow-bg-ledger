@@ -20,10 +20,22 @@ globals = {
 -- WoW API read by the addon. Add an entry when the code starts using a new one,
 -- after checking it exists on WoW Forever (interface 16001).
 read_globals = {
+  "C_CurrencyInfo",
   "C_Timer",
   "CreateFrame",
   "DEFAULT_CHAT_FRAME",
+  "GetBattlefieldInstanceRunTime",
+  "GetBattlefieldScore",
+  "GetBattlefieldStatus",
+  "GetBattlefieldWinner",
+  "GetHonorCurrency",
+  "GetMaxBattlefieldID",
+  "GetNumBattlefieldScores",
+  "GetPVPLifetimeStats",
+  "GetPVPSessionStats",
   "GetTime",
+  "IsInInstance",
+  "UnitName",
   "time",
   "date",
 }
