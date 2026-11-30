@@ -137,3 +137,18 @@ function Scoreboard.Score(row)
 		honorGained = number(row.honorGained),
 	}
 end
+
+-- The scoreboard honor of row when it is a number and the row's base name is the player's,
+-- or nil. It reads a second reader's row at the index the first reader found by GUID (the
+-- legacy GetBattlefieldScore carries no GUID): the base-name check keeps a reader that
+-- orders its rows differently from lending someone else's honor. Never 0 for "unknown".
+function Scoreboard.HonorFromRow(row, me)
+	if type(row) ~= "table" or type(me) ~= "table" then
+		return nil
+	end
+	local base = Scoreboard.BaseName(row.name)
+	if base == nil or base ~= Scoreboard.BaseName(me.name) then
+		return nil
+	end
+	return number(row.honorGained)
+end

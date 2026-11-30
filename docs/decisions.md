@@ -82,8 +82,9 @@ matches changes the currency.
 
 - **Per match**, the honor is the scoreboard's own Honor value for the player's row, stored as
   `score.honorGained` (`C_PvP.GetScoreInfo(i).honorGained`, or the fifth return of
-  `GetBattlefieldScore(i)` when only that reader exists). A missing or non-numeric value stays
-  `nil`, never `0`. Schema v3 records it; older matches keep no value, since their scoreboard is
+  `GetBattlefieldScore(i)` when only that reader exists, or when `C_PvP.GetScoreInfo` finds the
+  row but reports no number for it and the `GetBattlefieldScore` row at the same index has the
+  player's base name). A missing or non-numeric value stays `nil`, never `0`. Schema v3 records it; older matches keep no value, since their scoreboard is
   gone.
 - `honorBefore` and `honorAfter`, the currency before and after the match, stay recorded as raw
   facts and are only the fallback: `Stats.MatchHonor` uses `score.honorGained` when it is a
@@ -92,3 +93,11 @@ matches changes the currency.
 - **The total** shown as "Honor now" (`/bgl`, the Summary tab) is the game's currency value
   (1792, read by `Tracker.ReadHonor`), never a sum computed by the addon; `-` when the game
   reports none. The per-period "honor" sums are still sums of the per-match values.
+- **This can change what a match's honor means.** The scoreboard column is what the game
+  credits to the match; it is not guaranteed to equal the currency difference. On some clients
+  it counts only the battleground's bonus honor (result and objectives) and leaves out the honor
+  from honorable kills, which the currency difference includes. If so, a match recorded after
+  D11 shows less honor than the currency difference for the same match would have shown. This
+  is intentional: the number shown is the game's own number. Whether the WoW Forever column
+  includes honorable-kill honor is still to be checked in game, by comparing the column with
+  `honorAfter - honorBefore` for the same match (both stay recorded).

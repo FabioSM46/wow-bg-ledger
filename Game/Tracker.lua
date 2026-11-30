@@ -250,7 +250,10 @@ local SCORE_SOURCES = {
 --   index   the row number; rows the scoreboard size (nil when unreadable)
 --   guid    the GUID the found row carries, if any (for /bgl debug dump)
 -- Each reader is tried in turn: a reader that finds no row, or a row whose columns are
--- not three numbers, gives way to the next one.
+-- not three numbers, gives way to the next one. When C_PvP.GetScoreInfo finds the row but
+-- reports no number for honorGained (unverified on WoW Forever), the honor is read from
+-- the fifth GetBattlefieldScore value of the same row, accepted only when that row's base
+-- name is the player's (Scoreboard.HonorFromRow); otherwise it stays nil.
 function Tracker.FindOwnScore()
 	local rows = number(safe(GetNumBattlefieldScores))
 	local name, realm = ns.CurrentCharacter()
@@ -267,6 +270,13 @@ function Tracker.FindOwnScore()
 			local index, method = Scoreboard.FindOwn(list, me)
 			local score = index ~= nil and Scoreboard.Score(list[index]) or nil
 			if score ~= nil then
+				if
+					score.honorGained == nil
+					and source.read == scoreInfoRow
+					and type(GetBattlefieldScore) == "function"
+				then
+					score.honorGained = Scoreboard.HonorFromRow(battlefieldScoreRow(index), me)
+				end
 				return score, source.name, method, index, rows, list[index].guid
 			end
 		end
