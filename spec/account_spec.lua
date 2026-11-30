@@ -282,4 +282,37 @@ describe("Account", function()
 			assert.are.same(before, db)
 		end)
 	end)
+
+	describe("ScopeTurnIns", function()
+		local function withTurnIns()
+			local db = store()
+			db.chars["Alpha-Realm"].turnins = { turnin({ at = 300 }), turnin({ at = 100 }), "junk" }
+			db.chars["Bravo"].turnins = { turnin({ at = 200 }) }
+			return db
+		end
+
+		it("gives the character's turn-ins in stored order, as a new array", function()
+			local db = withTurnIns()
+			local list = Account.ScopeTurnIns(db, "character", "Alpha-Realm")
+			assert.are.equal(2, #list)
+			assert.are.equal(db.chars["Alpha-Realm"].turnins[1], list[1])
+			assert.are.equal(db.chars["Alpha-Realm"].turnins[2], list[2])
+			assert.are_not.equal(db.chars["Alpha-Realm"].turnins, list)
+			assert.are.same(list, Account.ScopeTurnIns(db, nil, "Alpha-Realm"))
+		end)
+
+		it("gives every character's turn-ins in time order for the account", function()
+			local db = withTurnIns()
+			assert.are.same((Account.AllTurnIns(db)), Account.ScopeTurnIns(db, "account", nil))
+			assert.are.equal(3, #Account.ScopeTurnIns(db, "account", "Alpha-Realm"))
+		end)
+
+		it("is empty without a usable store, key or turnins array", function()
+			local db = withTurnIns()
+			assert.are.same({}, Account.ScopeTurnIns(nil, "character", "Alpha-Realm"))
+			assert.are.same({}, Account.ScopeTurnIns(db, "character", nil))
+			assert.are.same({}, Account.ScopeTurnIns(db, "character", "Missing-Realm"))
+			assert.are.same({}, Account.ScopeTurnIns(db, "character", "Charlie-Realm"))
+		end)
+	end)
 end)

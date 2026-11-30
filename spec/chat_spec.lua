@@ -7,6 +7,7 @@ describe("Chat", function()
 		"Core.lua",
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
+		"Logic/TurnInStats.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",
 		"Game/Slash.lua",
@@ -179,6 +180,62 @@ describe("Chat", function()
 		end)
 	end)
 
+	describe("turn-ins", function()
+		local function turnin(at, marks, honor, reputation)
+			return { at = at, questId = 9001, marks = marks, honor = honor, reputation = reputation }
+		end
+		local NAMES = { [501] = "Alpha League", [502] = "Beta Riders" }
+
+		it("collects the all-time turn-in summary, nil with none", function()
+			local list = {
+				turnin(TODAY - 86400 * 30, { [101] = 3 }, 75, { [501] = 100 }),
+				turnin(TODAY + 10, { [101] = 3 }, 75, { [501] = 50, [502] = 20 }),
+			}
+			local data = Chat.Collect({}, nil, settings(), NOW, DATE, nil, list)
+			assert.are.same(ns.TurnInStats.Summarize(list), data.turnins)
+			assert.are.equal(2, data.turnins.count)
+			assert.is_nil(Chat.Collect({}, nil, settings(), NOW, DATE, nil, {}).turnins)
+			assert.is_nil(Chat.Collect({}, nil, settings(), NOW, DATE, nil, nil).turnins)
+		end)
+
+		it("formats the turn-in line with the faction names, highest gain first", function()
+			local summary = ns.TurnInStats.Summarize({
+				turnin(1000, { [101] = 3 }, 75, { [501] = 100 }),
+				turnin(2000, { [101] = 3 }, 75, { [501] = 50, [502] = 20 }),
+			})
+			assert.are.equal(
+				"Turn-ins: 2, honor 150, reputation: Alpha League +150, Beta Riders +20",
+				Chat.TurnInLine(summary, NAMES)
+			)
+		end)
+
+		it("falls back to the faction ID, a - honor, and no reputation part", function()
+			local summary = ns.TurnInStats.Summarize({ turnin(1000, { [101] = 3 }, nil, { [503] = 10 }) })
+			assert.are.equal("Turn-ins: 1, honor -, reputation: Faction 503 +10", Chat.TurnInLine(summary, nil))
+			summary = ns.TurnInStats.Summarize({ turnin(1000, { [101] = 3 }, 75, nil) })
+			assert.are.equal("Turn-ins: 1, honor 75", Chat.TurnInLine(summary, NAMES))
+			assert.is_nil(Chat.TurnInLine(ns.TurnInStats.Summarize({}), NAMES))
+			assert.is_nil(Chat.TurnInLine(nil, NAMES))
+		end)
+
+		it("escapes a pipe in a faction name", function()
+			local summary = ns.TurnInStats.Summarize({ turnin(1000, nil, 75, { [501] = 10 }) })
+			assert.are.equal("Turn-ins: 1, honor 75, reputation: A||B +10", Chat.TurnInLine(summary, { [501] = "A|B" }))
+		end)
+
+		it("adds the turn-in line last, and only when a turn-in exists", function()
+			local matches = { match("Warsong Gulch", "win", TODAY + 10, 10) }
+			local without = Chat.FormatSummary(Chat.Collect(matches, nil, settings(), NOW, DATE), COLORS)
+			local data = Chat.Collect(matches, nil, settings(), NOW, DATE, nil, { turnin(TODAY, nil, 75, nil) })
+			local with = Chat.FormatSummary(data, COLORS, NAMES)
+			assert.are.equal(#without + 1, #with)
+			assert.are.equal("Turn-ins: 1, honor 75", with[#with])
+			-- With no match recorded yet the line follows the empty sentence.
+			data = Chat.Collect({}, nil, settings(), NOW, DATE, nil, { turnin(TODAY, nil, 75, nil) })
+			assert.are.same({ Chat.EMPTY, "Turn-ins: 1, honor 75" }, Chat.FormatSummary(data, COLORS, NAMES))
+		end)
+	end)
+
 	describe("/bgl", function()
 		local function bgl(message)
 			game.global("SlashCmdList").BGLEDGER(message)
@@ -306,6 +363,59 @@ describe("Chat", function()
 			bgl("account")
 			assert.truthy(game.chat[1]:find("Account: 0 characters", 1, true))
 			assert.truthy(game.chat[2]:find(Chat.EMPTY, 1, true))
+		end)
+
+		it("prints the turn-ins of the current character, and of every character with /bgl account", function()
+			local function turnin(honor, reputation)
+				return {
+					at = os.time() - 30,
+					questId = 8383,
+					marks = { [20560] = 3 },
+					honor = honor,
+					reputation = reputation,
+				}
+			end
+			game.setGlobal("BGLedgerDB", {
+				schemaVersion = ns.Schema.VERSION,
+				chars = {
+					["Tester-Realm"] = {
+						matches = { match("Warsong Gulch", "win", os.time() - 60, 10) },
+						turnins = { turnin(75, { [730] = 100 }) },
+					},
+					["Other-Realm"] = { matches = {}, turnins = { turnin(50, { [729] = 40 }) } },
+				},
+			})
+			game.fire("ADDON_LOADED", "BGLedger")
+			ns.GameTurnIns = {
+				Names = function()
+					return { marks = {}, factions = { [730] = "Synthetic Guard" } }
+				end,
+			}
+			bgl("")
+			assert.are.equal("Turn-ins: 1, honor 75, reputation: Synthetic Guard +100", game.chat[#game.chat])
+			bgl("account")
+			assert.are.equal(
+				"Turn-ins: 2, honor 125, reputation: Synthetic Guard +100, Faction 729 +40",
+				game.chat[#game.chat]
+			)
+			-- A game layer that raises leaves the IDs.
+			ns.GameTurnIns.Names = function()
+				error("no names")
+			end
+			bgl("")
+			assert.are.equal("Turn-ins: 1, honor 75, reputation: Faction 730 +100", game.chat[#game.chat])
+		end)
+
+		it("prints no turn-in line when none is recorded", function()
+			game.setGlobal("BGLedgerDB", {
+				schemaVersion = ns.Schema.VERSION,
+				chars = {
+					["Tester-Realm"] = { matches = { match("Warsong Gulch", "win", os.time() - 60, 10) }, turnins = {} },
+				},
+			})
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("")
+			assert.falsy(table.concat(game.chat, "\n"):find("Turn-ins", 1, true))
 		end)
 
 		it("names how many characters the account summary covers", function()

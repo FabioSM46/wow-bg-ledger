@@ -10,6 +10,11 @@
 --           then "Honor now", the total the game reports (D11)
 --   middle  one row per map of the filtered matches; the rows that do not fit are
 --           folded into "...and N more maps", like /bgl
+--   turn-ins  only when a mark turn-in is recorded in the scope shown (issue #71): one line
+--           with the count and honor of today, this week and all time and the marks spent,
+--           every number again on hover with the marks by name, then one line of the
+--           reputation the turn-ins gave by faction. Turn-ins are not matches: the filter
+--           bar does not apply to them, the scope does (ctx.turnins)
 --   bottom  "Form", over the filtered matches: a strip of the last Summary.STRIP results
 --           (a tooltip per square), the winrate of the last Summary.RECENT, the current
 --           and longest streaks (Logic/Form.lua), then the records (Logic/Records.lua),
@@ -30,6 +35,7 @@ local Window = assert(ns.Window, "Views/Window.lua must be loaded before Views/S
 local History = assert(ns.History, "Views/History.lua must be loaded before Views/Summary.lua")
 local Form = assert(ns.Form, "Logic/Form.lua must be loaded before Views/Summary.lua")
 local Records = assert(ns.Records, "Logic/Records.lua must be loaded before Views/Summary.lua")
+local TurnInStats = assert(ns.TurnInStats, "Logic/TurnInStats.lua must be loaded before Views/Summary.lua")
 
 Summary.ROW_HEIGHT = 16
 Summary.LABEL_WIDTH = 160
@@ -140,14 +146,87 @@ function Summary.FormData(matches, settings, dateFn)
 	}
 end
 
+-- "1 (75 honor)", "5 (375 honor, 15 marks)": a period of turn-ins, from a
+-- TurnInStats.Summarize summary. withMarks adds the marks spent; the honor is left out when
+-- no turn-in reported one.
+local function turnInPeriod(summary, withMarks)
+	local extra = {}
+	if type(summary.honor) == "number" then
+		extra[#extra + 1] = string.format("%d honor", summary.honor)
+	end
+	if withMarks then
+		extra[#extra + 1] = string.format("%d marks", TurnInStats.MarkTotal(summary.marks))
+	end
+	if #extra == 0 then
+		return tostring(summary.count)
+	end
+	return string.format("%d (%s)", summary.count, table.concat(extra, ", "))
+end
+
+-- The tooltip value of a period: "1 turn-in, 75 honor, 3 marks".
+local function turnInTip(summary)
+	local parts = { string.format("%d turn-in%s", summary.count, summary.count == 1 and "" or "s") }
+	if type(summary.honor) == "number" then
+		parts[#parts + 1] = string.format("%d honor", summary.honor)
+	end
+	parts[#parts + 1] = string.format("%d marks", TurnInStats.MarkTotal(summary.marks))
+	return table.concat(parts, ", ")
+end
+
+-- The turn-ins section's data over turnins (the scope's turn-ins), now, dateTable =
+-- date("*t", now) and names = { marks = { [itemId] = name }, factions = { [factionId] = name } }
+-- read by the game layer (nil, or a missing name: the ID shows). Every number comes from
+-- Logic/TurnInStats.lua; this only turns them into text.
+-- Returns nil when no turn-in is recorded (the section is not drawn), otherwise
+--   { line = "Turn-ins: today 1 (75 honor), this week ..., all time 5 (375 honor, 15 marks)",
+--     reputation = "Reputation from turn-ins: <faction> +R, ..." or nil when none was gained,
+--     tip = { title, lines = { { label, value } } }   every period, then each mark and
+--                                                      faction by name (all time) }
+function Summary.TurnInData(turnins, now, dateTable, names)
+	local periods = TurnInStats.Periods(turnins, now, dateTable)
+	local all = periods.all
+	if all.count == 0 then
+		return nil
+	end
+	if type(names) ~= "table" then
+		names = {}
+	end
+	local parts, tip = {}, {}
+	for _, period in ipairs({ { "today", "Today" }, { "week", "This week" } }) do
+		local summary = periods[period[1]]
+		if summary ~= nil then
+			parts[#parts + 1] = string.lower(period[2]) .. " " .. turnInPeriod(summary, false)
+			tip[#tip + 1] = { period[2], turnInTip(summary) }
+		end
+	end
+	parts[#parts + 1] = "all time " .. turnInPeriod(all, true)
+	tip[#tip + 1] = { "All time", turnInTip(all) }
+	for _, mark in ipairs(TurnInStats.MarkLines(all.marks, names.marks)) do
+		tip[#tip + 1] = { plain(mark.name), string.format("%d", mark.value) }
+	end
+	local reputation = {}
+	for _, faction in ipairs(TurnInStats.FactionLines(all.reputation, names.factions)) do
+		local text = string.format("%+d", faction.value)
+		reputation[#reputation + 1] = plain(faction.name) .. " " .. text
+		tip[#tip + 1] = { plain(faction.name), text }
+	end
+	return {
+		line = "Turn-ins: " .. table.concat(parts, ", "),
+		reputation = #reputation > 0 and ("Reputation from turn-ins: " .. table.concat(reputation, ", ")) or nil,
+		tip = { title = "Turn-ins", lines = tip },
+	}
+end
+
 -- The numbers the tab shows, from ctx (see Views/Window.lua), dateTable =
 -- date("*t", ctx.now), honorNow, the honor total the game reports (or nil), and dateFn,
 -- the game's date function (or nil: dates show "-"). The total, the per-map rows and the
 -- Form section read ctx.filtered; today, this week and all time read ctx.matches.
--- Returns { total, byMap, today, week, allTime, filtered, honorNow, form }: filtered is
--- true when a match filter is in use (ctx.filtered is not ctx.matches itself); form is
--- Summary.FormData over the filtered matches (nil with none).
-function Summary.Data(ctx, dateTable, honorNow, dateFn)
+-- names are the turn-in names (see Summary.TurnInData), read by the game layer, or nil.
+-- Returns { total, byMap, today, week, allTime, filtered, honorNow, form, turnins }:
+-- filtered is true when a match filter is in use (ctx.filtered is not ctx.matches itself);
+-- form is Summary.FormData over the filtered matches (nil with none); turnins is
+-- Summary.TurnInData over ctx.turnins (nil with none).
+function Summary.Data(ctx, dateTable, honorNow, dateFn, names)
 	local matches = type(ctx.matches) == "table" and ctx.matches or {}
 	local shown = type(ctx.filtered) == "table" and ctx.filtered or matches
 	local all = Chat.Collect(matches, nil, ctx.settings, ctx.now, dateTable)
@@ -164,6 +243,7 @@ function Summary.Data(ctx, dateTable, honorNow, dateFn)
 		filtered = shown ~= matches,
 		honorNow = honorNow,
 		form = Summary.FormData(shown, ctx.settings, dateFn),
+		turnins = Summary.TurnInData(ctx.turnins, ctx.now, dateTable, names),
 	}
 end
 
@@ -222,13 +302,29 @@ local function formRows(form)
 	return rows
 end
 
+-- The turn-ins section's rows, from Summary.TurnInData (none when it is nil):
+--   { kind = "turnins", label = <line>, cells = {}, full = true, tip = <tooltip> }
+--   { label = <reputation line>, cells = {}, full = true }   only when reputation was gained
+local function turnInRows(turnins)
+	local rows = {}
+	if turnins == nil then
+		return rows
+	end
+	rows[1] = { kind = "turnins", label = turnins.line, cells = {}, full = true, tip = turnins.tip }
+	if turnins.reputation ~= nil then
+		rows[2] = { label = turnins.reputation, cells = {}, full = true }
+	end
+	return rows
+end
+
 -- The rows the tab draws, from what Summary.Data returns, in at most maxRows rows (nil:
--- no limit). Pure: returns { top = { rows }, maps = { rows }, form = { rows } }, each row
--- { label, cells, header?, wide?, full? } or a Form row (see formRows). The top table ends
--- with the "Honor now" line, a wide label with no cells. Only maps with games are listed,
--- as in /bgl; draws and early leaves show only when not zero. A blank line separates the
--- tables, and the Form section when it has rows. When the maps do not fit, the last row
--- that fits becomes "...and N more maps".
+-- no limit). Pure: returns { top = { rows }, maps = { rows }, turnins = { rows },
+-- form = { rows } }, each row { label, cells, header?, wide?, full? }, a turn-ins row (see
+-- turnInRows) or a Form row (see formRows). The top table ends with the "Honor now" line,
+-- a wide label with no cells. Only maps with games are listed, as in /bgl; draws and early
+-- leaves show only when not zero. A blank line separates the tables, and the turn-ins and
+-- Form sections when they have rows. When the maps do not fit, the last row that fits
+-- becomes "...and N more maps".
 function Summary.Rows(data, maxRows)
 	local top = { header("", Summary.COLUMNS) }
 	top[#top + 1] = row(data.filtered and "Filtered total" or "Total", data.total, Summary.COLUMNS)
@@ -250,11 +346,13 @@ function Summary.Rows(data, maxRows)
 
 	local form = formRows(data.form)
 	local formHeight = #form > 0 and #form + 1 or 0 -- its rows and the blank line above
+	local turnins = turnInRows(data.turnins)
+	local turninHeight = #turnins > 0 and #turnins + 1 or 0
 
 	local maps = { header("Map", Summary.MAP_COLUMNS) }
-	-- Room left for map rows once the top table, a blank row, the map header and the Form
-	-- section are drawn.
-	local room = maxRows and (maxRows - #top - 2 - formHeight) or #mapRows
+	-- Room left for map rows once the top table, a blank row, the map header and the
+	-- turn-ins and Form sections are drawn.
+	local room = maxRows and (maxRows - #top - 2 - turninHeight - formHeight) or #mapRows
 	if room < 1 then
 		room = 1
 	end
@@ -270,12 +368,15 @@ function Summary.Rows(data, maxRows)
 		maps[#maps + 1] =
 			{ label = string.format("...and %d more map%s", more, more == 1 and "" or "s"), cells = {}, fold = true }
 	end
-	return { top = top, maps = maps, form = form }
+	return { top = top, maps = maps, turnins = turnins, form = form }
 end
 
 -- How many lines Summary.Rows' result takes on screen, blank lines included.
 function Summary.LineCount(rows)
 	local count = #rows.top + 1 + #rows.maps
+	if rows.turnins ~= nil and #rows.turnins > 0 then
+		count = count + 1 + #rows.turnins
+	end
 	if #rows.form > 0 then
 		count = count + 1 + #rows.form
 	end
@@ -410,8 +511,20 @@ local function halves(frame, entry, index)
 	return entry.halves
 end
 
--- Hides the Form widgets of a line, when it has any.
+-- The hover area of a turn-ins line, as wide as the line.
+local function lineHover(frame, entry, index)
+	if entry.hover == nil then
+		entry.hover = hoverArea(frame, 0, -(index - 1) * Summary.ROW_HEIGHT, Summary.WIDTH, Summary.ROW_HEIGHT)
+	end
+	return entry.hover
+end
+
+-- Hides the Form and turn-ins widgets of a line, when it has any.
 local function hideExtras(entry)
+	if entry.hover ~= nil then
+		entry.hover.tip = nil
+		entry.hover:Hide()
+	end
 	for _, area in ipairs(entry.squares or {}) do
 		area:Hide()
 	end
@@ -498,6 +611,14 @@ local function drawRecords(frame, entry, index, data)
 	end
 end
 
+-- A turn-ins line: the text, with every number again in the tooltip.
+local function drawTurnIns(frame, entry, index, data)
+	draw(entry, data)
+	local area = lineHover(frame, entry, index)
+	area.tip = data.tip
+	area:Show()
+end
+
 -- Window.RegisterTab keeps a tab's frame when the tab registers again, so build can run
 -- twice on the same frame: the lines already made stay in the pool (hidden until the next
 -- refresh draws them) instead of being orphaned on screen.
@@ -523,7 +644,13 @@ local function refresh(frame, ctx)
 	local maxRows = math.floor((ctx.height or 0) / Summary.ROW_HEIGHT)
 	local honorNow = ns.Tracker and ns.Tracker.ReadHonor() or nil
 	local dateFn = type(date) == "function" and date or nil
-	local rows = Summary.Rows(Summary.Data(ctx, dateTable, honorNow, dateFn), maxRows)
+	-- The names are read only when a turn-in is shown; a missing game layer shows the IDs.
+	local names
+	if type(ctx.turnins) == "table" and #ctx.turnins > 0 and ns.GameTurnIns ~= nil then
+		local ok, result = pcall(ns.GameTurnIns.Names)
+		names = ok and result or nil
+	end
+	local rows = Summary.Rows(Summary.Data(ctx, dateTable, honorNow, dateFn, names), maxRows)
 
 	local index = 0
 	for _, data in ipairs(rows.top) do
@@ -535,6 +662,19 @@ local function refresh(frame, ctx)
 	for _, data in ipairs(rows.maps) do
 		index = index + 1
 		draw(line(frame, index), data)
+	end
+	if #rows.turnins > 0 then
+		index = index + 1 -- a blank line before the turn-ins section
+		hide(line(frame, index))
+		for _, data in ipairs(rows.turnins) do
+			index = index + 1
+			local entry = line(frame, index)
+			if data.kind == "turnins" then
+				drawTurnIns(frame, entry, index, data)
+			else
+				draw(entry, data)
+			end
+		end
 	end
 	if #rows.form > 0 then
 		index = index + 1 -- a blank line before the Form section

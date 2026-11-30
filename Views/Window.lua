@@ -56,6 +56,7 @@
 --   ctx.open       the match being recorded, or nil     ctx.settings  BGLedgerDB.settings
 --   ctx.now        time()                               ctx.width, ctx.height  ContentSize()
 --   ctx.scope      Window.Scope()                       ctx.keyOf     { [match] = "Name-Realm" }
+--   ctx.turnins    the mark turn-ins of the scope shown (Account.ScopeTurnIns, a new list)
 --
 -- ctx.keyOf (Account.Scope) names the character of every match in ctx.matches; it holds
 -- after the matches are filtered or sorted, since those keep the same tables.
@@ -65,7 +66,7 @@
 -- title says which scope is shown.
 --
 -- The window refreshes on open, on tab change, on a scope change and on
--- ns.Notify("matchesChanged").
+-- ns.Notify("matchesChanged") or ns.Notify("turninsChanged").
 local _, ns = ...
 
 local Window = {}
@@ -295,6 +296,15 @@ local function scoped()
 	end
 	local matches, _, keyOf = Account.Scope(db, scope, ns.CurrentCharKey())
 	return matches, keyOf
+end
+
+-- The turn-ins of the scope shown, as scoped() picks the matches.
+local function scopedTurnIns()
+	local db = usableDb()
+	if db == nil then
+		return {}
+	end
+	return Account.ScopeTurnIns(db, scope, ns.CurrentCharKey())
 end
 
 function Window.GetMatches()
@@ -640,6 +650,7 @@ local function context()
 		height = height,
 		scope = scope,
 		keyOf = keyOf,
+		turnins = scopedTurnIns(),
 	}
 end
 
@@ -805,6 +816,10 @@ function Window.ResetPosition()
 end
 
 ns.Listen("matchesChanged", function()
+	Window.Refresh()
+end)
+
+ns.Listen("turninsChanged", function()
 	Window.Refresh()
 end)
 

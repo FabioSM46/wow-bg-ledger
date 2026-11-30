@@ -7,6 +7,7 @@ describe("Summary", function()
 		"Core.lua",
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
+		"Logic/TurnInStats.lua",
 		"Logic/Records.lua",
 		"Logic/Form.lua",
 		"Logic/Query.lua",
@@ -58,6 +59,22 @@ describe("Summary", function()
 	local function ctx(matches, filtered)
 		return { matches = matches, filtered = filtered or matches, settings = settings(), now = NOW }
 	end
+
+	-- A turn-in record (issue #69): 3 marks, honor and reputation by faction.
+	local function turnin(at, honor, reputation, marks)
+		return { at = at, questId = 9001, marks = marks or { [101] = 3 }, honor = honor, reputation = reputation }
+	end
+
+	-- Today, earlier this week (Monday is today: last week then) and long ago.
+	local function turnins()
+		return {
+			turnin(TODAY + 10, 75, { [501] = 100 }),
+			turnin(TODAY - 3 * 86400, 75, { [501] = 50, [502] = 20 }, { [102] = 3 }),
+			turnin(TODAY - 30 * 86400, nil, nil),
+		}
+	end
+
+	local NAMES = { marks = { [101] = "Alpha Mark" }, factions = { [501] = "Alpha League", [502] = "Beta Riders" } }
 
 	-- The texts of a row: label first, then each cell.
 	local function texts(row)
@@ -113,6 +130,7 @@ describe("Summary", function()
 			for _, dependency in ipairs({
 				"Logic/Records.lua",
 				"Logic/Form.lua",
+				"Logic/TurnInStats.lua",
 				"Views/Window.lua",
 				"Views/History.lua",
 				"Views/Chat.lua",
@@ -165,6 +183,90 @@ describe("Summary", function()
 			local before = helper.copy(matches)
 			Summary.Data(ctx(matches, { matches[1] }), DATE)
 			assert.are.same(before, matches)
+		end)
+	end)
+
+	describe("TurnInData", function()
+		before_each(function()
+			start(nil)
+		end)
+
+		it("is nil with no turn-in, so no empty block is drawn", function()
+			assert.is_nil(Summary.TurnInData({}, NOW, DATE, NAMES))
+			assert.is_nil(Summary.TurnInData(nil, NOW, DATE, NAMES))
+			local c = ctx(fixture())
+			assert.is_nil(Summary.Data(c, DATE).turnins)
+			local rows = Summary.Rows(Summary.Data(c, DATE))
+			assert.are.same({}, rows.turnins)
+		end)
+
+		it("reads every number from Logic/TurnInStats.lua", function()
+			local list = turnins()
+			local periods = ns.TurnInStats.Periods(list, NOW, DATE)
+			local data = Summary.TurnInData(list, NOW, DATE, NAMES)
+			assert.are.equal(1, periods.today.count)
+			assert.are.equal(9, ns.TurnInStats.MarkTotal(periods.all.marks))
+			assert.are.equal(
+				"Turn-ins: today 1 (75 honor), this week 1 (75 honor), all time 3 (150 honor, 9 marks)",
+				data.line
+			)
+			assert.are.equal("Reputation from turn-ins: Alpha League +150, Beta Riders +20", data.reputation)
+			assert.are.same({
+				title = "Turn-ins",
+				lines = {
+					{ "Today", "1 turn-in, 75 honor, 3 marks" },
+					{ "This week", "1 turn-in, 75 honor, 3 marks" },
+					{ "All time", "3 turn-ins, 150 honor, 9 marks" },
+					{ "Alpha Mark", "6" },
+					{ "Mark 102", "3" },
+					{ "Alpha League", "+150" },
+					{ "Beta Riders", "+20" },
+				},
+			}, data.tip)
+		end)
+
+		it("falls back to the IDs without names and leaves out what is unknown", function()
+			local data = Summary.TurnInData({ turnin(TODAY - 30 * 86400, nil, { [501] = 5 }) }, NOW, nil, nil)
+			-- No period bounds: only all time; no honor reported: no honor part.
+			assert.are.equal("Turn-ins: all time 1 (3 marks)", data.line)
+			assert.are.equal("Reputation from turn-ins: Faction 501 +5", data.reputation)
+			assert.are.same({ "Mark 101", "3" }, data.tip.lines[2])
+			data = Summary.TurnInData({ turnin(TODAY, 75, nil) }, NOW, DATE, NAMES)
+			assert.is_nil(data.reputation)
+			assert.are.equal(
+				"Turn-ins: today 1 (75 honor), this week 1 (75 honor), all time 1 (75 honor, 3 marks)",
+				data.line
+			)
+		end)
+
+		it("comes from ctx.turnins, whatever the match filter", function()
+			local matches = fixture()
+			local c = ctx(matches, { matches[1] })
+			c.turnins = turnins()
+			local data = Summary.Data(c, DATE, nil, nil, NAMES)
+			assert.are.same(Summary.TurnInData(c.turnins, NOW, DATE, NAMES), data.turnins)
+		end)
+
+		it("does not modify the turn-ins", function()
+			local list = turnins()
+			local before = helper.copy(list)
+			Summary.TurnInData(list, NOW, DATE, NAMES)
+			assert.are.same(before, list)
+		end)
+
+		it("draws one line with its tooltip, then the reputation line", function()
+			local c = ctx(fixture())
+			c.turnins = turnins()
+			local rows = Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES))
+			assert.are.equal(2, #rows.turnins)
+			assert.are.equal("turnins", rows.turnins[1].kind)
+			assert.is_true(rows.turnins[1].full)
+			assert.truthy(rows.turnins[1].label:find("^Turn%-ins: today 1"))
+			assert.are.equal("Turn-ins", rows.turnins[1].tip.title)
+			assert.truthy(rows.turnins[2].label:find("^Reputation from turn%-ins: "))
+			-- Without reputation the block is a single line.
+			c.turnins = { turnin(TODAY, 75, nil) }
+			assert.are.equal(1, #Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES)).turnins)
 		end)
 	end)
 
@@ -492,6 +594,49 @@ describe("Summary", function()
 		end)
 	end)
 
+	describe("Rows with turn-ins and the Form section", function()
+		before_each(function()
+			start(nil)
+		end)
+
+		local function withRecords(count)
+			local matches = {}
+			for i = 1, count do
+				local m = match("Map " .. i, "win", TODAY + i, 10 + i)
+				m.duration = 600 + i
+				m.score = { honorableKills = i, killingBlows = i }
+				matches[i] = m
+			end
+			return matches
+		end
+
+		it("folds the maps to make room for the turn-ins and the Form section", function()
+			local c = ctx(withRecords(8))
+			c.turnins = turnins()
+			-- 6 top rows, a blank, the map header, a blank and 2 turn-ins rows, a blank and 6
+			-- Form rows leave 2 map rows of 20: one map and the fold.
+			local rows = Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES), 20)
+			assert.are.equal(3, #rows.maps)
+			assert.are.equal("...and 7 more maps", rows.maps[3].label)
+			assert.are.equal(20, Summary.LineCount(rows))
+		end)
+
+		it("still fits the content frame under the filter bar", function()
+			local _, height = ns.Window.ContentSize()
+			height = height - ns.Window.FILTER_HEIGHT
+			local maxRows = math.floor(height / Summary.ROW_HEIGHT)
+			for _, count in ipairs({ 1, 4, 5, 12 }) do
+				local c = ctx(withRecords(count))
+				c.turnins = turnins()
+				local rows = Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES), maxRows)
+				assert.are.equal(2, #rows.turnins)
+				assert.is_true(Summary.LineCount(rows) * Summary.ROW_HEIGHT <= height)
+				-- At least one map row, or the fold, stays visible.
+				assert.is_true(#rows.maps >= 2)
+			end
+		end)
+	end)
+
 	describe("tab", function()
 		local function visible(widget, out)
 			out = out or {}
@@ -629,6 +774,114 @@ describe("Summary", function()
 			-- Window.RegisterTab keeps the content frame, so build runs again on it.
 			ns.Window.RegisterTab("summary", ns.Summary.Build, ns.Summary.Refresh)
 			assert.are.equal(before, shown())
+			assert.are.same({}, game.errors)
+		end)
+
+		local function tooltipStub()
+			local tip = { lines = {} }
+			function tip.SetOwner(self, owner)
+				self.owner = owner
+			end
+			function tip.ClearLines(self)
+				self.lines = {}
+			end
+			function tip.AddLine(self, text)
+				self.lines[#self.lines + 1] = text
+			end
+			function tip.AddDoubleLine(self, left, right)
+				self.lines[#self.lines + 1] = left .. "=" .. right
+			end
+			function tip.Show(self)
+				self.shown = true
+			end
+			function tip.Hide(self)
+				self.shown = false
+			end
+			function tip.IsOwned(self, owner)
+				return self.owner == owner
+			end
+			return tip
+		end
+
+		local function storeWithTurnIns(own, other)
+			return {
+				schemaVersion = 7, -- the first version with turnins (issue #69)
+				chars = {
+					[KEY] = { matches = fixture(), turnins = own },
+					["Other-Realm"] = { matches = {}, turnins = other or {} },
+				},
+			}
+		end
+
+		it("draws the turn-ins block with the names the game layer reads, every number on hover", function()
+			local tip = tooltipStub()
+			game.setGlobal("GameTooltip", tip)
+			start(storeWithTurnIns({ turnin(TODAY + 10, 75, { [730] = 100 }, { [20560] = 3 }) }))
+			ns.GameTurnIns = {
+				Names = function()
+					return { marks = { [20560] = "Synthetic Mark" }, factions = { [730] = "Synthetic Guard" } }
+				end,
+			}
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			local text = shown()
+			assert.truthy(
+				text:find(
+					"Turn-ins: today 1 (75 honor), this week 1 (75 honor), all time 1 (75 honor, 3 marks)",
+					1,
+					true
+				)
+			)
+			assert.truthy(text:find("Reputation from turn-ins: Synthetic Guard +100", 1, true))
+			local hover = areas()
+			local line
+			for _, area in ipairs(hover) do
+				if type(area.tip) == "table" and area.tip.title == "Turn-ins" then
+					line = area
+				end
+			end
+			assert.is_not_nil(line)
+			line.scripts.OnEnter(line)
+			assert.is_true(tip.shown)
+			assert.are.equal("Turn-ins", tip.lines[1])
+			assert.truthy(table.concat(tip.lines, "\n"):find("Synthetic Mark=3", 1, true))
+			game.setGlobal("GameTooltip", nil)
+			assert.are.same({}, game.errors)
+		end)
+
+		it("shows no turn-ins block when none is recorded, and IDs without a game layer", function()
+			start(storeWithTurnIns({}))
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			assert.falsy(shown():find("Turn-ins", 1, true))
+			local before = #areas()
+			-- A turn-in recorded while the window is open redraws it.
+			ns.db.chars[KEY].turnins[1] = turnin(TODAY + 10, 75, { [730] = 100 })
+			ns.Notify("turninsChanged")
+			assert.truthy(shown():find("Reputation from turn-ins: Faction 730 +100", 1, true))
+			assert.are.equal(before + 1, #areas())
+			assert.are.same({}, game.errors)
+		end)
+
+		it("follows the window scope: the account shows every character's turn-ins", function()
+			start(storeWithTurnIns({ turnin(TODAY + 10, 75, nil) }, { turnin(TODAY + 20, 50, nil) }))
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			assert.truthy(shown():find("all time 1 (75 honor, 3 marks)", 1, true))
+			ns.Window.SetScope("account")
+			assert.truthy(shown():find("all time 2 (125 honor, 6 marks)", 1, true))
+			assert.are.same({}, game.errors)
+		end)
+
+		it("hides the turn-ins line and its hover area when the block goes away", function()
+			start(storeWithTurnIns({ turnin(TODAY + 10, 75, nil) }))
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			local before = #areas()
+			ns.db.chars[KEY].turnins[1] = nil
+			ns.Notify("turninsChanged")
+			assert.falsy(shown():find("Turn-ins", 1, true))
+			assert.are.equal(before - 1, #areas())
 			assert.are.same({}, game.errors)
 		end)
 

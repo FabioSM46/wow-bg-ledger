@@ -234,4 +234,43 @@ describe("TurnInStats", function()
 			}, rows)
 		end)
 	end)
+
+	describe("MarkTotal", function()
+		it("sums the marks of a summary", function()
+			local summary = TurnInStats.Summarize({
+				turnin(1000, { [101] = 3 }),
+				turnin(2000, { [101] = 3, [102] = 2 }),
+			})
+			assert.are.equal(8, TurnInStats.MarkTotal(summary.marks))
+		end)
+
+		it("is 0 with no marks and skips unusable entries", function()
+			assert.are.equal(0, TurnInStats.MarkTotal(nil))
+			assert.are.equal(0, TurnInStats.MarkTotal({}))
+			assert.are.equal(2, TurnInStats.MarkTotal({ [101] = 2, [102] = "3", [103] = 0 / 0, [""] = 4 }))
+		end)
+	end)
+
+	describe("MarkLines", function()
+		it("names the marks and sorts them by count descending, then by name", function()
+			local rows = TurnInStats.MarkLines({ [101] = 3, [102] = 6, [103] = 3 }, {
+				[101] = "Alpha Mark",
+				[102] = "Beta Mark",
+				[103] = "Gamma Mark",
+			})
+			assert.are.same({
+				{ itemId = 102, name = "Beta Mark", value = 6 },
+				{ itemId = 101, name = "Alpha Mark", value = 3 },
+				{ itemId = 103, name = "Gamma Mark", value = 3 },
+			}, rows)
+		end)
+
+		it("names a mark without a name by its ID", function()
+			assert.are.same(
+				{ { itemId = 101, name = "Mark 101", value = 3 } },
+				TurnInStats.MarkLines({ [101] = 3 }, nil)
+			)
+			assert.are.same({}, TurnInStats.MarkLines(nil, nil))
+		end)
+	end)
 end)
