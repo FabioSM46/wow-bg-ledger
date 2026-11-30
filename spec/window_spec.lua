@@ -231,6 +231,21 @@ describe("Window", function()
 			assert.are.equal("BG Ledger", labels[1])
 		end)
 
+		it("lays out the four tab buttons inside the window's width", function()
+			start(store({}))
+			assert.are.same({ "history", "summary", "charts", "trends" }, Window.TABS)
+			assert.are.equal("Trends", Window.LABELS.trends)
+			local right = Window.PADDING + #Window.TABS * (Window.TAB_WIDTH + 4) - 4
+			assert.is_true(right <= Window.WIDTH - Window.PADDING)
+		end)
+
+		it("reads a saved trends tab back as the selected tab", function()
+			local db = store({ match("Warsong Gulch", "win") })
+			db.settings = { window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "trends" } }
+			start(db)
+			assert.are.equal("trends", Window.Selected())
+		end)
+
 		it("refuses a tab that is not one of Schema.VALID_TABS", function()
 			start(store({}))
 			assert.is_false(Window.RegisterTab("unknown", nil, nil))

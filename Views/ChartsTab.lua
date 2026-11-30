@@ -91,8 +91,10 @@ local function plain(text)
 	return (string.gsub(tostring(text), "|", "||"))
 end
 
-local function tableRow(entry)
-	local summary = entry.summary
+-- One table line: the label (escaped) and the cells of ChartsTab.COLUMNS from a summary
+-- { games, wins, losses, draws, left, winrate, honor, marks }. Pure; the Trends tab draws
+-- its bucket lines with it too, so both tables read the same way.
+function ChartsTab.TableRow(label, summary)
 	local values = {
 		Games = countText(summary.games),
 		W = countText(summary.wins),
@@ -107,15 +109,16 @@ local function tableRow(entry)
 	for i, column in ipairs(ChartsTab.COLUMNS) do
 		cells[i] = { text = values[column], color = COUNT_COLOR[column] or "text" }
 	end
-	return { label = plain(entry.map), cells = cells }
+	return { label = plain(label), cells = cells }
 end
 
-local function header()
+-- The header line of the table, its first column titled title.
+function ChartsTab.TableHeader(title)
 	local cells = {}
 	for i, column in ipairs(ChartsTab.COLUMNS) do
 		cells[i] = { text = column, color = "muted" }
 	end
-	return { label = "Map", cells = cells, header = true }
+	return { label = title, cells = cells, header = true }
 end
 
 -- What the tab shows, from byMap = Stats.ByMap(filtered matches, settings), keeping at most
@@ -139,9 +142,9 @@ function ChartsTab.Data(byMap, maxMaps)
 		end
 	end
 
-	local rows = { header() }
+	local rows = { ChartsTab.TableHeader("Map") }
 	for _, entry in ipairs(maps) do
-		rows[#rows + 1] = tableRow(entry)
+		rows[#rows + 1] = ChartsTab.TableRow(entry.map, entry.summary)
 	end
 	local more = total - #maps
 	if more > 0 then

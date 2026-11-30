@@ -17,7 +17,8 @@ local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/S
 Schema.VERSION = 4
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
-Schema.VALID_TABS = { "history", "summary", "charts" }
+-- Adding a tab needs no migration: a saved tab that is not in this list reads as the first.
+Schema.VALID_TABS = { "history", "summary", "charts", "trends" }
 
 -- Where the window sits and which tab it shows. Returns a new table on every call.
 local function windowDefaults()
