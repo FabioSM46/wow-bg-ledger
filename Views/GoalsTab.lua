@@ -127,12 +127,16 @@ local function estimateRows(rows, estimate, rate, withHours, dateOf)
 	local date = day(dateOf, estimate.date)
 	if date ~= nil then
 		rows[#rows + 1] = { label = "Estimated date", text = date }
-	else
+	elseif not isNumber(rate.perDay) then
+		local days = type(rate.basis) == "table" and rate.basis.days or Projection.DEFAULT_DAYS
 		rows[#rows + 1] = {
 			label = "Estimated date",
-			text = string.format("needs %d matches in %d days", Projection.MIN_MATCHES, rate.basis.days),
+			text = string.format("needs %d matches in %d days", Projection.MIN_MATCHES, days),
 			color = "muted",
 		}
+	else
+		-- The rate is known: the clock or the calendar could not be read.
+		rows[#rows + 1] = { label = "Estimated date", text = "date unavailable", color = "muted" }
 	end
 end
 
@@ -166,10 +170,11 @@ local function honorBlock(input, goals, rate)
 	end
 
 	local pace = Projection.HonorPace(input.matches, { kind = "lastN", n = Projection.DEFAULT_LAST_N })
-	block.notes[#block.notes + 1] = basisLine(pace.basis, "honor")
+	local basis = type(pace.basis) == "table" and pace.basis or nil
+	block.notes[#block.notes + 1] = basisLine(basis, "honor")
 	block.notes[#block.notes + 1] = scopeLine(input.scope)
 	if pace.perMatch == nil then
-		block.message = notEnough(pace.basis.matches, "honor")
+		block.message = notEnough(basis and basis.matches, "honor")
 		return block
 	end
 	rows[#rows + 1] = { label = "Per match", text = whole(pace.perMatch) }
@@ -249,10 +254,11 @@ local function reputationBlock(input, goals, rate)
 	end
 
 	local pace = Projection.ReputationPace(input.matches, id, { kind = "lastN", n = Projection.DEFAULT_LAST_N })
-	block.notes[#block.notes + 1] = basisLine(pace.basis, "this reputation")
+	local basis = type(pace.basis) == "table" and pace.basis or nil
+	block.notes[#block.notes + 1] = basisLine(basis, "this reputation")
 	block.notes[#block.notes + 1] = scopeLine(input.scope)
 	if pace.perMatch == nil then
-		block.message = notEnough(pace.basis.matches, "this reputation")
+		block.message = notEnough(basis and basis.matches, "this reputation")
 		return block
 	end
 	rows[#rows + 1] = { label = "Per match", text = decimal(pace.perMatch) }
@@ -329,7 +335,8 @@ function GoalsTab.CycleHonor(db, step, maxHonor)
 	if goals == nil then
 		return nil
 	end
-	-- The presets above the game's cap are left out, so the cycle never stalls on the cap.
+	-- The presets above the game's cap are left out, so the cycle never stalls on the cap;
+	-- with a cap below every preset, the cap itself is the only choice.
 	local presets = {}
 	for _, preset in ipairs(GoalsTab.HONOR_PRESETS) do
 		if not isNumber(maxHonor) or maxHonor < 1 or preset <= maxHonor then
@@ -337,7 +344,7 @@ function GoalsTab.CycleHonor(db, step, maxHonor)
 		end
 	end
 	if #presets == 0 then
-		presets = GoalsTab.HONOR_PRESETS
+		presets = { math.floor(maxHonor) }
 	end
 	goals.honorTarget = Filters.Next(presets, goals.honorTarget, step)
 	goals = Schema.GoalSettings(db, maxHonor)

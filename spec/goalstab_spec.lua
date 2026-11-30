@@ -271,6 +271,36 @@ describe("GoalsTab", function()
 			assert.are.equal("needs 3 matches in 7 days", r["Estimated date"])
 		end)
 
+		it("says the date is unavailable, not that matches are missing, when the calendar fails", function()
+			local data = GoalsTab.Data(input({
+				dateOf = function()
+					error("no calendar")
+				end,
+			}))
+			assert.are.equal("date unavailable", rows(data.honor)["Estimated date"])
+			assert.are.equal("34", rows(data.honor)["Matches left"])
+			assert.are.equal("date unavailable", rows(data.reputation)["Estimated date"])
+		end)
+
+		it("shows its sentence when a pace comes back without a basis", function()
+			local HonorPace, ReputationPace = Projection.HonorPace, Projection.ReputationPace
+			Projection.HonorPace = function()
+				return {}
+			end
+			Projection.ReputationPace = function()
+				return {}
+			end
+			local ok, data = pcall(GoalsTab.Data, input())
+			Projection.HonorPace, Projection.ReputationPace = HonorPace, ReputationPace
+			assert.is_true(ok, tostring(data))
+			assert.are.equal("Not enough data for a pace: 0 of 3 matches with honor.", data.honor.message)
+			assert.are.equal(
+				"Not enough data for a pace: 0 of 3 matches with this reputation.",
+				data.reputation.message
+			)
+			assert.are.same({ "Pace of this character." }, data.honor.notes)
+		end)
+
 		it("says when the honor is unknown, the target reached or no honor is gained", function()
 			local unknown = input()
 			unknown.honor = nil
@@ -370,6 +400,8 @@ describe("GoalsTab", function()
 			assert.are.equal(10000, GoalsTab.CycleHonor(db, 1, 12000))
 			assert.are.equal(10000, GoalsTab.CycleHonor(db, 1, 12000))
 			assert.are.equal(5000, GoalsTab.CycleHonor(db, 1, 5000))
+			assert.are.equal(5000, GoalsTab.CycleHonor(db, 1, 5000))
+			assert.are.equal(5000, GoalsTab.CycleHonor(db, -1, 5000))
 		end)
 
 		it("cycles the faction through the goal settings, back to automatic", function()
