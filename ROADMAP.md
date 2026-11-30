@@ -97,27 +97,27 @@ Alterac Valley matches:
 
 ## v0.2 — Window
 
-- [ ] Window with the match history (sortable table)
-- [ ] Summary panel with the same numbers as `/bgl`
-- [ ] Filters: map, result, period
-- [ ] Charts tab, first charts (they only need the v0.1 data):
+- [x] Window with the match history (sortable table)
+- [x] Summary panel with the same numbers as `/bgl`
+- [x] Filters: map, result, period
+- [x] Charts tab, first charts (they only need the v0.1 data):
   - winrate per map: horizontal bars
   - W/L per map: stacked bars (wins and losses side by side)
   - honor and marks per map: bars
-- [ ] Small chart toolkit inside the addon (see "Charts" below)
+- [x] Small chart toolkit inside the addon (see "Charts" below)
 
 ## v0.3 — Stats over time
 
-- [ ] Trend per day and per week (games, winrate, honor, marks)
-- [ ] Recent winrate (last N games)
-- [ ] Win and loss streaks
-- [ ] Records: best match, longest/shortest game, most honor in one game
-- [ ] Time charts in the Charts tab:
+- [x] Trend per day and per week (games, winrate, honor, marks)
+- [x] Recent winrate (last N games)
+- [x] Win and loss streaks
+- [x] Records: best match, longest/shortest game, most honor in one game
+- [x] Time charts in the Charts tab:
   - winrate over time: line, with a rolling average (e.g. last 20 games)
   - games per day/week: bars, split into wins and losses
   - honor and marks per day/week: bars, plus cumulative line
   - recent form: strip of the last N results (green = win, red = loss)
-- [ ] Period selector for the charts: last 7 days, 30 days, season, all time
+- [x] Period selector for the charts: last 7 days, 30 days, all time (a season period is left for later)
 
 ## Charts
 
@@ -133,12 +133,20 @@ WoW has no built-in chart widget, so the addon draws its own:
 
 ## v0.4 — Account-wide
 
-- [ ] Totals across all characters, alongside the per-character ones
-- [ ] Switch between a single character and the whole account in `/bgl` and in the window
+- [x] Totals across all characters, alongside the per-character ones
+- [x] Switch between a single character and the whole account in `/bgl` and in the window
 
 ## v0.5 — Data export
 
-- [ ] Export the history as CSV or JSON, for analysis outside the game
+- [x] Export the history as CSV or JSON, for analysis outside the game
+
+## Delivered beyond the plan
+
+- [x] Minimap button that opens and closes the window, collected by minimap button addons (D12, D13)
+- [x] Reputation earned per match with the battleground's faction
+- [x] Goals tab: honor and reputation targets, progress and projections (`/bgl goal`)
+- [x] Mark turn-ins recorded with the marks spent and the honor and reputation the game gave,
+  shown in the Summary tab and in `/bgl`
 
 ## Open questions
 
