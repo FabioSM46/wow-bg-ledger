@@ -157,7 +157,7 @@ end
 
 -- Every recorded mark turn-in (issue #69) of every character, shaped like AllMatches:
 -- returns turnins, keys, keyOf, the turn-ins in time order (by at; one without a time
--- comes last). A character without a turnins array (a store older than schema v5) has
+-- comes last). A character without a turnins array (a store older than schema v7) has
 -- none.
 function Account.AllTurnIns(db)
 	return gather(db, charTurnIns, turnInTimes)

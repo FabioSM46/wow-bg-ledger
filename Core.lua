@@ -46,7 +46,8 @@ end)
 --   ns.Notify(message, ...)  runs the listeners in registration order
 --
 -- Messages: "matchesChanged" (Game/Tracker.lua, after a match is opened, continued,
--- closed or its honor updated). A listener that raises is reported through the game's
+-- closed or its honor updated), "turninsChanged" (Game/TurnIns.lua, after a mark turn-in is
+-- recorded). A listener that raises is reported through the game's
 -- error handler and does not stop the others, nor the caller: a view bug must never stop
 -- a match from being recorded.
 local listeners = {}

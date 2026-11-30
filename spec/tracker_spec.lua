@@ -941,6 +941,47 @@ describe("match tracker", function()
 			assert.are.same({ [889] = 80 }, char().matches[1].reputation)
 		end)
 
+		-- Issue #69, seen in game: a mark turn-in seconds after a match gave its honor before
+		-- QUEST_TURNED_IN and its reputation after it, both inside the match's windows.
+		it("leaves the last match untouched by a mark turn-in right after it", function()
+			bg.reputation = { [889] = 5000 }
+			installReputation()
+			enterBattleground()
+			bg.reputation[889], bg.honor = 5035, 650
+			win()
+			local before = helper.copy(char().matches[1])
+			assert.are.same({ [889] = 35 }, before.reputation)
+			assert.are.equal(650, before.honorAfter)
+
+			bg.now = 1005
+			game.fire("QUEST_COMPLETE")
+			bg.honor = 725
+			game.fire("CURRENCY_DISPLAY_UPDATE", 1792, 725, 75)
+			game.fire("QUEST_TURNED_IN", 8371, 0, 0)
+			bg.reputation[889] = 5141
+			game.fire("UPDATE_FACTION")
+			runTimers()
+			game.fire("PLAYER_ENTERING_WORLD")
+			assert.are.same(before, char().matches[1])
+		end)
+
+		it("settles the next match normally after a turn-in stopped the previous one", function()
+			bg.reputation = { [889] = 5000 }
+			installReputation()
+			enterBattleground()
+			win()
+			game.fire("QUEST_COMPLETE")
+			portOut()
+			bg.map, bg.now = "Warsong Gulch", 2000
+			enterBattleground()
+			bg.reputation[889] = 5035
+			win()
+			bg.now, bg.honor, bg.reputation[889] = 2005, 900, 5070
+			game.fire("CURRENCY_DISPLAY_UPDATE")
+			assert.are.equal(900, char().matches[2].honorAfter)
+			assert.are.same({ [889] = 70 }, char().matches[2].reputation)
+		end)
+
 		it("records the gain of a match left early once the reputation is read after leaving", function()
 			bg.reputation = { [889] = 5000 }
 			installReputation()

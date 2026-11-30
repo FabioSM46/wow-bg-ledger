@@ -14,7 +14,7 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 6
+Schema.VERSION = 7
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
 -- Adding a tab needs no migration: a saved tab that is not in this list reads as the first.
@@ -53,9 +53,9 @@ end
 
 -- One account-wide store, matches kept per character (D9).
 --
--- v6:
+-- v7:
 --   {
---     schemaVersion = 6,
+--     schemaVersion = 7,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
@@ -64,7 +64,7 @@ end
 --       minimap = { angle = 225, hidden = false },           -- D12
 --       goals = { honorTarget = 25000, faction = nil, standing = "exalted" }, -- issue #80
 --     },
---     chars = { ["Name-Realm"] = { matches = {}, open = nil } },
+--     chars = { ["Name-Realm"] = { matches = {}, open = nil, turnins = {} } },
 --   }
 --
 -- A match record (Logic/Session.lua) may carry score.honorGained, the scoreboard's own
@@ -72,6 +72,11 @@ end
 -- { [factionId] = number }: the battleground's reputation on entering and the gain after
 -- the end (Logic/Reputation.lua, issue #78).
 --
+-- turnins (since v7, issue #69) is a dense array of the character's battleground mark
+-- turn-ins, oldest first, each the record Logic/TurnIns.lua builds:
+--   { at, questId, marks = { [itemId] = n }, honor, reputation = { [factionId] = n } }
+--
+-- v6: the same as v7 without turnins.
 -- v5: the same as v6 without settings.goals.
 -- v4: the same as v5; its match records have no reputationBefore and no reputation.
 -- v3: the same as v4 without settings.minimap.
@@ -156,6 +161,20 @@ Schema.migrations = {
 	-- stays as it was.
 	[6] = function(db)
 		fillMissing(db, { settings = { goals = goalsDefaults() } })
+	end,
+	-- 6 -> 7: an empty turnins array on every character entry, for the mark turn-ins
+	-- recorded from now on (issue #69). No turn-in is invented for the past. Every match,
+	-- open match and setting stays exactly as it was; an entry that is not a table holds
+	-- no match and is left as it is (EnsureChar skips it too).
+	[7] = function(db)
+		if type(db.chars) ~= "table" then
+			return
+		end
+		for _, char in pairs(db.chars) do
+			if type(char) == "table" and type(char.turnins) ~= "table" then
+				char.turnins = {}
+			end
+		end
 	end,
 }
 
@@ -362,7 +381,7 @@ function Schema.CharKey(name, realm)
 end
 
 -- Returns the entry of a character, creating it on first use. An existing entry is
--- reused as it is; only a missing matches list is added.
+-- reused as it is; only a missing matches list or turnins list is added.
 function Schema.EnsureChar(db, key)
 	if type(db) ~= "table" or type(key) ~= "string" or key == "" then
 		return nil
@@ -372,12 +391,17 @@ function Schema.EnsureChar(db, key)
 	end
 	local char = db.chars[key]
 	if char == nil then
-		char = { matches = {} }
+		char = { matches = {}, turnins = {} }
 		db.chars[key] = char
 	elseif type(char) ~= "table" then
 		return nil
-	elseif char.matches == nil then
-		char.matches = {}
+	else
+		if char.matches == nil then
+			char.matches = {}
+		end
+		if char.turnins == nil then
+			char.turnins = {}
+		end
 	end
 	return char
 end

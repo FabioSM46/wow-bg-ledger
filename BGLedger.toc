@@ -21,6 +21,7 @@ Logic\Query.lua
 Logic\ChartData.lua
 Logic\Scoreboard.lua
 Logic\Reputation.lua
+Logic\TurnIns.lua
 Logic\Session.lua
 Logic\MinimapPosition.lua
 Logic\Schema.lua
@@ -28,6 +29,7 @@ Logic\Account.lua
 Game\Slash.lua
 Game\Debug.lua
 Game\Tracker.lua
+Game\TurnIns.lua
 Game\Goals.lua
 Views\Colors.lua
 Views\Window.lua
