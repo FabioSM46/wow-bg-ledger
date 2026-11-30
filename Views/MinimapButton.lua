@@ -11,11 +11,17 @@
 --   hover        "BG Ledger", "Recording: <map>" while a match is open, and the hints
 --   /bgl minimap hides or shows the button (settings.minimap.hidden)
 --
--- The button is unnamed (no global) and created on PLAYER_LOGIN, once the saved data is
--- loaded; it is placed again on PLAYER_ENTERING_WORLD and when the minimap changes size.
--- It is not a secure frame and calls no protected API. The only OnUpdate script runs while
--- the button is being dragged and is removed when the drag stops.
-local _, ns = ...
+-- The button is the frame BGLedgerMinimapButton (D13: the one global frame name, so that
+-- minimap button collectors such as EllesmereUIMinimap, which gather only named Buttons on
+-- Minimap, find it). It is created when this file loads, before any collector scans at
+-- login; the saved angle and hidden flag are applied on this addon's ADDON_LOADED. It is
+-- placed again on PLAYER_ENTERING_WORLD and when the minimap changes size, but only while
+-- its parent is Minimap: once a collector reparents it, the collector places it and the
+-- button neither moves itself nor lets a drag move it or save an angle. Click, tooltip
+-- and /bgl minimap work either way. It is not a secure frame and calls no protected API.
+-- The only OnUpdate script runs while the button is being dragged and is removed when the
+-- drag stops.
+local addonName, ns = ...
 
 local MinimapButton = {}
 ns.MinimapButton = MinimapButton
@@ -49,7 +55,10 @@ MinimapButton.ROUND_FALLBACK = "Interface\\Minimap\\UI-Minimap-Background"
 local BORDER = "Interface\\Minimap\\MiniMap-TrackingBorder"
 local HIGHLIGHT = "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight"
 
-local button -- nil until PLAYER_LOGIN, or for good when the client has no Minimap
+-- D13: the frame's global name. Collectors skip names that end in digits.
+MinimapButton.FRAME_NAME = "BGLedgerMinimapButton"
+
+local button -- nil until the file loads with a Minimap, or for good without one
 
 -- Pure helpers ------------------------------------------------------------------------
 
@@ -155,9 +164,16 @@ end
 
 -- Placement ----------------------------------------------------------------------------
 
+-- True while the button sits on the minimap itself, false once a minimap button collector
+-- has reparented it: then the collector owns its position.
+function MinimapButton.OnMinimap()
+	local map = minimapFrame()
+	return button ~= nil and map ~= nil and button:GetParent() == map
+end
+
 local function place(angle)
 	local map = minimapFrame()
-	if button == nil or map == nil then
+	if not MinimapButton.OnMinimap() then
 		return
 	end
 	local width = type(map.GetWidth) == "function" and map:GetWidth() or nil
@@ -184,7 +200,8 @@ local function cursorAngle()
 	return MinimapPosition.AngleFromCursor(cursorX / scale, cursorY / scale, centerX, centerY)
 end
 
--- Shows or hides the button as settings.minimap.hidden says, and puts it at its angle.
+-- Shows or hides the button as settings.minimap.hidden says, and puts it at its angle
+-- while it sits on the minimap (a collector places it otherwise).
 function MinimapButton.Update()
 	if button == nil then
 		return
@@ -196,6 +213,15 @@ function MinimapButton.Update()
 	end
 	place(current.angle)
 	button:Show()
+end
+
+-- Re-places the button after the minimap may have changed (a loading screen, a resize).
+-- Does nothing once a collector has reparented the button: it must not show a button the
+-- collector hid, nor move one the collector placed.
+local function replace()
+	if MinimapButton.OnMinimap() then
+		MinimapButton.Update()
+	end
 end
 
 -- Frame --------------------------------------------------------------------------------
@@ -240,11 +266,17 @@ end
 
 local function onDragStart(self)
 	hideTooltip()
+	if not MinimapButton.OnMinimap() then
+		return
+	end
 	self:SetScript("OnUpdate", onDragUpdate)
 end
 
 local function onDragStop(self)
 	self:SetScript("OnUpdate", nil)
+	if not MinimapButton.OnMinimap() then
+		return
+	end
 	local angle = cursorAngle()
 	if angle ~= nil then
 		settings().angle = angle
@@ -257,7 +289,7 @@ local function build()
 	if map == nil or type(CreateFrame) ~= "function" then
 		return
 	end
-	button = CreateFrame("Button", nil, map)
+	button = CreateFrame("Button", MinimapButton.FRAME_NAME, map)
 	button:SetSize(MinimapButton.SIZE, MinimapButton.SIZE)
 	button:SetFrameStrata("MEDIUM")
 	button:SetFrameLevel(8)
@@ -293,20 +325,35 @@ local function build()
 	button:SetScript("OnDragStart", onDragStart)
 	button:SetScript("OnDragStop", onDragStop)
 
-	-- A UI addon can resize the minimap after this file's PLAYER_LOGIN: follow its new edge.
+	-- A UI addon can resize the minimap after login: follow its new edge.
 	if type(map.HookScript) == "function" then
-		pcall(map.HookScript, map, "OnSizeChanged", function()
-			MinimapButton.Update()
-		end)
+		pcall(map.HookScript, map, "OnSizeChanged", replace)
 	end
 
 	MinimapButton.Update()
 end
 
--- The button, or nil before PLAYER_LOGIN or without a Minimap: for the specs and /bgl debug.
+-- The button, or nil without a Minimap: for the specs and /bgl debug.
 function MinimapButton.Frame()
 	return button
 end
+
+-- Created now, while the addons load, so a collector that scans Minimap's children at
+-- login finds it; the saved settings are not loaded yet, so it starts at the defaults.
+build()
+
+-- The saved angle and hidden flag, as soon as this addon's saved data is loaded (Core.lua's
+-- handler, registered first, has set ns.db). A client whose Minimap appears later gets the
+-- button here or at PLAYER_LOGIN.
+ns.On("ADDON_LOADED", function(_, loaded)
+	if loaded ~= addonName then
+		return
+	end
+	if button == nil then
+		build()
+	end
+	MinimapButton.Update()
+end)
 
 ns.On("PLAYER_LOGIN", function()
 	if button == nil then
@@ -316,10 +363,9 @@ end)
 
 -- Placed once more after every loading screen: an addon that reshapes the minimap (a new
 -- GetMinimapShape answer or size) may have done so after PLAYER_LOGIN, and addon load order
--- is not guaranteed. Update only re-reads the shape and size; it saves nothing.
-ns.On("PLAYER_ENTERING_WORLD", function()
-	MinimapButton.Update()
-end)
+-- is not guaranteed. It only re-reads the shape and size and saves nothing, and does
+-- nothing at all while a collector holds the button.
+ns.On("PLAYER_ENTERING_WORLD", replace)
 
 ns.Slash.Register("minimap", function()
 	local current = settings()

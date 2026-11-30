@@ -36,7 +36,8 @@ end
 --   game.restore()   puts the previous globals back (call it in after_each)
 --   game.errors      every error passed to the handler geterrorhandler() returns
 --
--- Frames are minimal widgets for the views: they keep their points, shown state, text,
+-- Frames are minimal widgets for the views: they keep their global name (frame.name),
+-- their points, shown state, text,
 -- scripts, size and texture colour, and every other method (SetFrameStrata, EnableMouse,
 -- SetFont...) is a no-op (Create* methods excepted). Frames are shown when created, as in the game; IsVisible also
 -- needs every parent shown. CreateTexture and CreateFontString return the same kind of
@@ -158,8 +159,9 @@ function helper.stubGame()
 
 	local game = { frames = {}, chat = {}, errors = {} }
 
-	rawset(_G, "CreateFrame", function(kind, _, parent, template)
+	rawset(_G, "CreateFrame", function(kind, name, parent, template)
 		local frame = newWidget(kind or "Frame", parent)
+		frame.name = name
 		frame.template = template
 		game.frames[#game.frames + 1] = frame
 		return frame

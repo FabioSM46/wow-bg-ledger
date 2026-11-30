@@ -149,14 +149,28 @@ describe("MinimapButton", function()
 	end)
 
 	describe("creation", function()
-		it("creates nothing until PLAYER_LOGIN", function()
-			game.setGlobal("BGLedgerDB", nil)
+		it("creates the named button when the file loads, before ADDON_LOADED and PLAYER_LOGIN", function()
+			game.setGlobal("BGLedgerDB", v3(nil, { angle = 90, hidden = true }))
 			ns = helper.load(FILES)
+			local button = ns.MinimapButton.Frame()
+			assert.is_table(button)
+			assert.are.equal("Button", button.kind)
+			assert.are.equal("BGLedgerMinimapButton", button.name)
+			assert.are.equal(ns.MinimapButton.FRAME_NAME, button.name)
+			assert.is_nil(string.find(button.name, "%d$"))
+			assert.is_true(button.width >= 20 and button.height >= 20)
+			assert.are.equal(minimap, button.parent)
+
+			-- The saved settings apply as soon as this addon's saved data is loaded.
+			game.fire("ADDON_LOADED", "SomeOtherAddon")
+			assert.is_true(button:IsShown())
 			game.fire("ADDON_LOADED", "BGLedger")
-			assert.is_nil(ns.MinimapButton.Frame())
+			assert.is_false(button:IsShown())
+			game.fire("PLAYER_LOGIN")
+			assert.are.equal(button, ns.MinimapButton.Frame())
 		end)
 
-		it("creates one unnamed button on the minimap at the default angle", function()
+		it("creates one button on the minimap at the default angle", function()
 			start(v3())
 			local button = MinimapButton.Frame()
 			assert.is_table(button)
@@ -332,6 +346,89 @@ describe("MinimapButton", function()
 			assert.are.same({ MinimapButton.HINT_CLICK, "muted" }, lines[2])
 			lines = MinimapButton.TooltipLines({ map = "A|cffB" })
 			assert.are.same({ "Recording: A||cffB", "text" }, lines[2])
+		end)
+	end)
+
+	describe("taken over by a minimap button collector", function()
+		-- A collector reparents the button into its own group and places it there.
+		local function collect(button)
+			local group = game.global("CreateFrame")("Frame", "CollectorGroup", game.global("UIParent"))
+			button.parent = group
+			button:ClearAllPoints()
+			button:SetPoint("TOPLEFT", group, "TOPLEFT", 4, -4)
+			return group
+		end
+
+		local function collectorPoint(button, group)
+			assert.are.same({ { "TOPLEFT", group, "TOPLEFT", 4, -4 } }, button.points)
+		end
+
+		it("is no longer moved by a loading screen or a minimap resize", function()
+			start(v3(nil, { angle = 45, hidden = false }))
+			local button = MinimapButton.Frame()
+			local group = collect(button)
+			assert.is_false(MinimapButton.OnMinimap())
+
+			shape = "SQUARE"
+			game.fire("PLAYER_ENTERING_WORLD")
+			minimap.width = 200
+			minimap.hooks.OnSizeChanged(minimap)
+			collectorPoint(button, group)
+		end)
+
+		it("does not show a button the collector hid", function()
+			start(v3())
+			local button = MinimapButton.Frame()
+			collect(button)
+			button:Hide()
+			game.fire("PLAYER_ENTERING_WORLD")
+			minimap.hooks.OnSizeChanged(minimap)
+			assert.is_false(button:IsShown())
+		end)
+
+		it("ignores a drag: no move, no OnUpdate, no saved angle", function()
+			start(v3(nil, { angle = 90, hidden = false }))
+			local button = MinimapButton.Frame()
+			local group = collect(button)
+			button.scripts.OnDragStart(button)
+			assert.is_nil(button.scripts.OnUpdate)
+			cursor = { 1800, 1400 }
+			button.scripts.OnDragStop(button)
+			assert.are.equal(90, ns.db.settings.minimap.angle)
+			collectorPoint(button, group)
+		end)
+
+		it("still toggles the window, shows the tooltip and obeys /bgl minimap", function()
+			start(v3({ map = "Arathi Basin", startedAt = 4000 }))
+			local button = MinimapButton.Frame()
+			local group = collect(button)
+
+			button.scripts.OnClick(button, "LeftButton")
+			assert.is_true(ns.Window.IsShown())
+			button.scripts.OnClick(button, "LeftButton")
+			assert.is_false(ns.Window.IsShown())
+
+			button.scripts.OnEnter(button)
+			assert.are.equal("BG Ledger", tooltip.lines[1])
+			assert.are.equal("Recording: Arathi Basin", tooltip.lines[2])
+
+			bgl("minimap")
+			assert.is_false(button:IsShown())
+			assert.is_true(ns.db.settings.minimap.hidden)
+			bgl("minimap")
+			assert.is_true(button:IsShown())
+			collectorPoint(button, group)
+		end)
+
+		it("moves itself again once put back on the minimap", function()
+			start(v3(nil, { angle = 90, hidden = false }))
+			local button = MinimapButton.Frame()
+			collect(button)
+			button.parent = minimap
+			game.fire("PLAYER_ENTERING_WORLD")
+			local x, y = anchor(button)
+			near(0, x)
+			near(75, y)
 		end)
 	end)
 
