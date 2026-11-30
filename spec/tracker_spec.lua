@@ -775,6 +775,41 @@ describe("match tracker", function()
 				}, ns.Tracker.ReadReputation(730))
 			end)
 
+			it("keeps the value when the game reports no threshold (Exalted)", function()
+				game.setGlobal("C_Reputation", {
+					GetFactionDataByID = function(id)
+						return { name = "Stormpike Guard", reaction = 8, currentStanding = 42999 + id - 730 }
+					end,
+				})
+				assert.are.same(
+					{ id = 730, name = "Stormpike Guard", reaction = 8, value = 42999 },
+					ns.Tracker.ReadReputation(730)
+				)
+			end)
+
+			it("records the gain of the match that reaches Exalted", function()
+				bg.map, bg.faction, bg.reputation = "Alterac Valley", "Alliance", { [730] = 41900 }
+				game.setGlobal("C_Reputation", {
+					GetFactionDataByID = function(id)
+						local value = bg.reputation[id]
+						local exalted = value ~= nil and value >= 42000
+						return value ~= nil
+								and {
+									name = "Stormpike Guard",
+									reaction = exalted and 8 or 7,
+									currentStanding = value,
+									currentReactionThreshold = exalted and 42000 or 21000,
+									nextReactionThreshold = not exalted and 42000 or nil,
+								}
+							or nil
+					end,
+				})
+				enterBattleground()
+				bg.reputation[730] = 42300
+				win()
+				assert.are.same({ [730] = 400 }, char().matches[1].reputation)
+			end)
+
 			it("falls back to GetFactionInfoByID", function()
 				game.setGlobal("GetFactionInfoByID", function(id)
 					return "Stormpike Guard", "", 6, 9000, 21000, 20900 + id - 730
@@ -840,19 +875,22 @@ describe("match tracker", function()
 			assert.are.same({ [890] = 35 }, char().matches[1].reputation)
 		end)
 
-		it("settles the gain after the end, within the honor window", function()
+		it("settles the gain after the end, within the reputation window only", function()
+			assert.is_true(ns.Tracker.REPUTATION_WINDOW >= ns.Tracker.HONOR_SETTLE)
+			assert.is_true(ns.Tracker.REPUTATION_WINDOW < ns.Tracker.HONOR_WINDOW)
 			bg.reputation = { [889] = 5000 }
 			installReputation()
 			enterBattleground()
 			bg.reputation[889] = 5035
 			win()
-			bg.now, bg.reputation[889] = 1030, 5070
+			bg.now, bg.reputation[889] = 1005, 5070
 			game.fire("UPDATE_FACTION")
 			assert.are.same({ [889] = 70 }, char().matches[1].reputation)
-			bg.reputation[889] = 5080
+			bg.now, bg.reputation[889] = 1000 + ns.Tracker.HONOR_SETTLE, 5080
 			runTimers()
 			assert.are.same({ [889] = 80 }, char().matches[1].reputation)
-			bg.now, bg.reputation[889] = 1000 + ns.Tracker.HONOR_WINDOW + 1, 5200
+			-- A mark turn-in after the window, still inside the honor window, is not the match's.
+			bg.now, bg.reputation[889] = 1000 + ns.Tracker.REPUTATION_WINDOW + 1, 5200
 			game.fire("UPDATE_FACTION")
 			assert.are.same({ [889] = 80 }, char().matches[1].reputation)
 		end)

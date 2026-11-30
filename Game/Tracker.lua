@@ -42,6 +42,12 @@ Tracker.HONOR_WINDOW = 60
 -- is recorded without a scoreboard line rather than not at all.
 Tracker.SCORE_WAIT = 5
 
+-- Seconds after the end of a match during which a new reading of its battleground's
+-- reputation replaces the match's gain. Shorter than HONOR_WINDOW: the end-of-match bonus
+-- arrives with the end, while the same faction also moves outside matches (mark turn-ins,
+-- quests), which must not be counted in the match. It covers the HONOR_SETTLE timer.
+Tracker.REPUTATION_WINDOW = 15
+
 -- Seconds after a recorded match when the honor is read once more: the fallback for a
 -- client without CURRENCY_DISPLAY_UPDATE.
 Tracker.HONOR_SETTLE = 10
@@ -193,13 +199,15 @@ function Tracker.ReadHonor()
 	return honor
 end
 
--- A reading of one faction, or nil unless every value is a number and the name is set.
+-- A reading of one faction, or nil unless the name is set and the value is a number.
+-- reaction, min and max are kept only when they are numbers: at the top standing the game
+-- can report no next threshold, and the value alone still records the match's gain.
 local function reputationReading(id, name, reaction, value, min, max)
-	name, reaction, value, min, max = nonEmpty(name), number(reaction), number(value), number(min), number(max)
-	if name == nil or reaction == nil or value == nil or min == nil or max == nil then
+	name, value = nonEmpty(name), number(value)
+	if name == nil or value == nil then
 		return nil
 	end
-	return { id = id, name = name, reaction = reaction, value = value, min = min, max = max }
+	return { id = id, name = name, reaction = number(reaction), value = value, min = number(min), max = number(max) }
 end
 
 -- The player's reputation with a faction as the game reports it:
@@ -209,8 +217,9 @@ end
 -- Reads C_Reputation.GetFactionDataByID (verified on WoW Forever, issue #76: name, reaction,
 -- currentStanding and the current and next reaction thresholds), then the legacy
 -- GetFactionInfoByID (name, description, standingID, barMin, barMax, barValue). nil, never
--- zeros, when neither answers with every value (a faction the character cannot see, such as
--- the other side's battleground faction).
+-- zeros, when neither answers with a name and a value (a faction the character cannot see,
+-- such as the other side's battleground faction). reaction, min and max are nil, never 0,
+-- when the game does not report them (no next threshold at Exalted).
 function Tracker.ReadReputation(factionId)
 	factionId = number(factionId)
 	if factionId == nil or factionId <= 0 then
@@ -403,7 +412,7 @@ local function settleReputation(store)
 	if values == nil then
 		return
 	end
-	local outcome, match = Session.UpdateLastReputation(store, values, now(), Tracker.HONOR_WINDOW)
+	local outcome, match = Session.UpdateLastReputation(store, values, now(), Tracker.REPUTATION_WINDOW)
 	if outcome ~= nil then
 		changed(outcome, match)
 	end
