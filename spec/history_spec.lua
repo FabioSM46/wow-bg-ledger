@@ -10,6 +10,7 @@ describe("History", function()
 		"Logic/Query.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
+		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
@@ -147,6 +148,40 @@ describe("History", function()
 			for _, line in ipairs(empty) do
 				assert.are.equal("-", line[2], line[1])
 			end
+		end)
+
+		it("adds a Character column in the account scope only, inside the content width", function()
+			assert.are.equal(History.COLUMNS, History.Columns("character"))
+			assert.are.equal(History.COLUMNS, History.Columns(nil))
+			assert.are.equal(History.ACCOUNT_COLUMNS, History.Columns("account"))
+			for _, entry in ipairs(History.COLUMNS) do
+				assert.are_not.equal("character", entry.key)
+			end
+			local keys, width = {}, 0
+			for _, entry in ipairs(History.ACCOUNT_COLUMNS) do
+				keys[#keys + 1] = entry.key
+				width = width + entry.width
+			end
+			assert.are.same({ "date", "character", "map", "result", "duration", "honor", "kb", "hk", "deaths" }, keys)
+			-- The window's content width (600 - 2 * 8) less the scroll bar.
+			assert.is_true(width <= 600 - 16 - History.BAR_WIDTH)
+		end)
+
+		it("formats the character of a row and names it first in the tooltip", function()
+			assert.is_nil(History.FormatRow(full(), fakeDate).character)
+			assert.are.equal("Alt-Realm", History.FormatRow(full(), fakeDate, "Alt-Realm").character)
+			assert.are.equal("-", History.FormatRow(full(), fakeDate, "").character)
+			assert.are.equal("A||B", History.FormatRow(full(), fakeDate, "A|B").character)
+			local _, lines = History.TooltipLines(full(), fakeDate, "Alt-Realm")
+			assert.are.same({ "Character", "Alt-Realm" }, lines[1])
+			local _, plainLines = History.TooltipLines(full(), fakeDate)
+			assert.are.equal("Result", plainLines[1][1])
+		end)
+
+		it("does not sort by the Character column", function()
+			local state = { column = "date", descending = true, offset = 4 }
+			assert.are.same(state, History.NextSort(state, "character"))
+			assert.are.equal("Character", History.HeaderLabel("character", state))
 		end)
 
 		it("toggles the sort: same column reverses, another starts in its default direction", function()
@@ -366,6 +401,65 @@ describe("History", function()
 			assert.is_true(tip.shown)
 			row.scripts.OnHide(row) -- the window closed or the tab changed under the cursor
 			assert.is_false(tip.shown)
+		end)
+
+		it("shows a Character column in the account scope, and hides it again", function()
+			game.setGlobal("BGLedgerDB", {
+				schemaVersion = 2,
+				chars = {
+					[KEY] = { matches = { full({ map = "Mine", endedAt = 2000 }) } },
+					["Alt-Realm"] = { matches = { full({ map = "Alt", endedAt = 3000 }) } },
+				},
+			})
+			ns = helper.load(FILES)
+			History = ns.History
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.global("SlashCmdList").BGLEDGER("show")
+			-- The column header, not the window's scope button (labelled "Character" too).
+			local function characterHeader()
+				for _, frame in ipairs(game.frames) do
+					if
+						frame.kind == "Button"
+						and frame.label ~= nil
+						and frame.label.text == "Character"
+						and frame.parent.parent ~= game.global("UIParent")
+						and frame:IsShown()
+					then
+						return frame
+					end
+				end
+				return nil
+			end
+			assert.are.same({ "Mine" }, shownMaps())
+			assert.is_nil(characterHeader())
+
+			ns.Window.SetScope("account")
+			assert.are.same({ "Alt", "Mine" }, shownMaps())
+			local header = characterHeader()
+			assert.is_not_nil(header)
+			assert.is_true(header:IsShown())
+			local rows = pool()
+			assert.are.equal("Alt-Realm", rows[1].cells.character.text)
+			assert.are.equal(KEY, rows[2].cells.character.text)
+			assert.is_true(rows[1].cells.character:IsVisible())
+			-- Sorting by date the other way keeps each row's character.
+			local date = headerButton("Date")
+			date.scripts.OnClick(date)
+			assert.are.same({ "Mine", "Alt" }, shownMaps())
+			assert.are.equal(KEY, rows[1].cells.character.text)
+			rows[1].scripts.OnEnter(rows[1])
+			assert.are.equal("Character=" .. KEY, tip.lines[2])
+			rows[1].scripts.OnLeave(rows[1])
+			-- The Character header does not sort.
+			assert.is_nil(header.scripts.OnClick)
+
+			ns.Window.SetScope("character")
+			assert.are.same({ "Mine" }, shownMaps())
+			assert.is_false(header:IsShown())
+			assert.is_false(rows[1].cells.character:IsShown())
+			rows[1].scripts.OnEnter(rows[1])
+			assert.are.equal("Result=Win", tip.lines[2])
+			assert.are.same({}, game.errors)
 		end)
 
 		it("works without a game tooltip", function()

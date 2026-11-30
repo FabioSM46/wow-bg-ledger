@@ -8,6 +8,7 @@ describe("Window", function()
 		"Logic/Stats.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
+		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
@@ -228,7 +229,7 @@ describe("Window", function()
 				end
 				assert.is_true(found, key)
 			end
-			assert.are.equal("BG Ledger", labels[1])
+			assert.are.equal("BG Ledger: Character", labels[1])
 		end)
 
 		it("lays out the four tab buttons inside the window's width", function()
@@ -509,6 +510,153 @@ describe("Window", function()
 			end)
 			assert.are.same({ "test1" }, seen)
 			assert.are.equal(1, #game.errors)
+		end)
+	end)
+
+	describe("scope", function()
+		-- Two characters: the current one with one match, another with two.
+		local function twoCharacters()
+			local db = store({ match("Warsong Gulch", "win") })
+			db.chars["Other-Realm"] = { matches = { match("Arathi Basin", "loss"), match("Alterac Valley", "draw") } }
+			return db
+		end
+
+		-- The scope button: the Button child of the window whose label names a scope.
+		local function scopeButton()
+			for _, frame in ipairs(game.frames) do
+				if frame.kind == "Button" and frame.parent == root() and frame.label ~= nil then
+					local text = frame.label.text
+					if text == Window.SCOPE_LABELS.character or text == Window.SCOPE_LABELS.account then
+						return frame
+					end
+				end
+			end
+			return nil
+		end
+
+		it("cycles through Account.SCOPES and names the scope in the title", function()
+			start(store({}))
+			assert.are.equal("account", Window.NextScope("character"))
+			assert.are.equal("character", Window.NextScope("account"))
+			assert.are.equal("character", Window.NextScope("nope"))
+			assert.are.equal("BG Ledger: Character", Window.TitleText("character", 3))
+			assert.are.equal("BG Ledger: Account — 1 character", Window.TitleText("account", 1))
+			assert.are.equal("BG Ledger: Account — 3 characters", Window.TitleText("account", 3))
+			assert.are.equal("BG Ledger: Account — 0 characters", Window.TitleText("account", nil))
+			assert.truthy(Window.ScopeHint("character"):find("every character", 1, true))
+			assert.truthy(Window.ScopeHint("account"):find("this character only", 1, true))
+		end)
+
+		it("starts on the character scope and refuses an unknown one", function()
+			start(twoCharacters())
+			assert.are.equal("character", Window.Scope())
+			assert.is_false(Window.SetScope("guild"))
+			assert.are.equal("character", Window.Scope())
+		end)
+
+		it("routes every tab through the scope shown", function()
+			local db = twoCharacters()
+			start(db)
+			local spies = {}
+			for _, key in ipairs(Window.TABS) do
+				spies[key] = spyTab(key)
+			end
+			Window.Show()
+			assert.are.equal(1, #Window.GetMatches())
+			assert.are.equal(1, #spies.history.ctx.matches)
+			assert.are.equal("character", spies.history.ctx.scope)
+
+			assert.is_true(Window.SetScope("account"))
+			assert.are.equal(3, #Window.GetMatches())
+			assert.are.equal(3, #Window.GetFilteredMatches())
+			for _, key in ipairs(Window.TABS) do
+				Window.Select(key)
+				local ctx = spies[key].ctx
+				assert.are.equal(3, #ctx.matches, key)
+				assert.are.equal(3, #ctx.filtered, key)
+				assert.are.equal("account", ctx.scope, key)
+			end
+			-- keyOf names every match's character, and the records are the stored ones.
+			local ctx = spies.trends.ctx
+			for _, m in ipairs(ctx.matches) do
+				if m.map == "Warsong Gulch" then
+					assert.are.equal(KEY, ctx.keyOf[m])
+					assert.are.equal(db.chars[KEY].matches[1], m)
+				else
+					assert.are.equal("Other-Realm", ctx.keyOf[m])
+				end
+			end
+
+			Window.SetScope("character")
+			assert.are.equal(1, #spies.trends.ctx.matches)
+			assert.are.same({}, game.errors)
+		end)
+
+		it("switches with the title-bar button and shows the scope in the title", function()
+			start(twoCharacters())
+			spyTab("history")
+			Window.Show()
+			local button = scopeButton()
+			assert.is_not_nil(button)
+			assert.are.equal("Character", button.label.text)
+			assert.are.equal("BG Ledger: Character", texts(root(), true)[1])
+
+			button.scripts.OnClick(button)
+			assert.are.equal("account", Window.Scope())
+			assert.are.equal("Account", button.label.text)
+			assert.are.equal("BG Ledger: Account — 2 characters", texts(root(), true)[1])
+
+			button.scripts.OnClick(button)
+			assert.are.equal("character", Window.Scope())
+			assert.are.same({}, game.errors)
+		end)
+
+		it("shows the button on an empty character so the account stays reachable", function()
+			local db = store({})
+			db.chars["Other-Realm"] = { matches = { match("Arathi Basin", "loss") } }
+			start(db)
+			spyTab("history")
+			Window.Show()
+			assert.truthy(visibleText():find(Window.EMPTY, 1, true))
+			local button = scopeButton()
+			assert.is_true(button:IsVisible())
+			button.scripts.OnClick(button)
+			assert.is_nil(visibleText():find(Window.EMPTY, 1, true))
+		end)
+
+		it("hides the button with unusable saved data", function()
+			start({ schemaVersion = 99 })
+			Window.Show()
+			assert.is_false(scopeButton():IsShown())
+		end)
+
+		it("keeps the scope in memory only: nothing saved, back to character after a reload", function()
+			local db = twoCharacters()
+			start(db)
+			Window.Show()
+			Window.SetScope("account")
+			Window.Hide()
+			Window.Show()
+			assert.are.equal("account", Window.Scope()) -- closing the window keeps it
+			assert.is_nil(db.settings.window.scope)
+
+			for i = #game.frames, 1, -1 do
+				game.frames[i] = nil
+			end
+			start(db)
+			assert.are.equal("character", Window.Scope())
+		end)
+
+		it("leaves the match in progress to the current character in either scope", function()
+			local db = twoCharacters()
+			db.chars[KEY].open = { map = "Warsong Gulch" }
+			db.chars["Other-Realm"].open = { map = "Arathi Basin" }
+			start(db)
+			local history = spyTab("history")
+			Window.Show()
+			Window.SetScope("account")
+			assert.are.equal("Warsong Gulch", history.ctx.open.map)
+			assert.are.equal(3, #history.ctx.matches)
 		end)
 	end)
 end)

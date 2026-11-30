@@ -8,6 +8,7 @@ describe("Chat", function()
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
 		"Logic/Schema.lua",
+		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
@@ -273,6 +274,46 @@ describe("Chat", function()
 			assert.truthy(game.chat[1]:find(Chat.EMPTY, 1, true))
 		end)
 
+		it("prints the summary of every character with /bgl account", function()
+			game.setGlobal("BGLedgerDB", {
+				schemaVersion = 2,
+				chars = {
+					["Tester-Realm"] = {
+						matches = { match("Warsong Gulch", "win", os.time() - 60, 10) },
+						open = { map = "Alterac Valley" },
+					},
+					["Other-Realm"] = { matches = { match("Arathi Basin", "loss", os.time() - 120, 10) } },
+					["Empty-Realm"] = { matches = {} },
+				},
+			})
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("account")
+			assert.truthy(game.chat[1]:find("Account: 3 characters", 1, true))
+			assert.truthy(game.chat[2]:find("Recording a match on Alterac Valley.", 1, true))
+			assert.truthy(game.chat[3]:find("Total: 2 games,", 1, true))
+			local text = table.concat(game.chat, "\n")
+			assert.truthy(text:find("Warsong Gulch", 1, true))
+			assert.truthy(text:find("Arathi Basin", 1, true))
+
+			-- /bgl still covers the current character only.
+			local before = #game.chat
+			bgl("")
+			assert.truthy(game.chat[before + 2]:find("Total: 1 game,", 1, true))
+		end)
+
+		it("prints the empty sentence with /bgl account when no character has a match", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("account")
+			assert.truthy(game.chat[1]:find("Account: 0 characters", 1, true))
+			assert.truthy(game.chat[2]:find(Chat.EMPTY, 1, true))
+		end)
+
+		it("names how many characters the account summary covers", function()
+			assert.are.equal("Account: 1 character", Chat.AccountHeader(1))
+			assert.are.equal("Account: 2 characters", Chat.AccountHeader(2))
+			assert.are.equal("Account: 0 characters", Chat.AccountHeader(nil))
+		end)
+
 		it("lists the commands with /bgl help, even with unusable saved data", function()
 			game.setGlobal("BGLedgerDB", { schemaVersion = 99 })
 			game.fire("ADDON_LOADED", "BGLedger")
@@ -282,6 +323,7 @@ describe("Chat", function()
 			assert.truthy(text:find("/bgl:", 1, true))
 			assert.truthy(text:find("/bgl debug:", 1, true))
 			assert.truthy(text:find("/bgl debug dump:", 1, true))
+			assert.truthy(text:find("/bgl account:", 1, true))
 		end)
 	end)
 end)

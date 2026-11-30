@@ -10,6 +10,7 @@ describe("ChartsTab", function()
 		"Logic/ChartData.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
+		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",

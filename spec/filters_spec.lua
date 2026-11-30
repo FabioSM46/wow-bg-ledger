@@ -9,6 +9,7 @@ describe("Filters", function()
 		"Logic/Query.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
+		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",

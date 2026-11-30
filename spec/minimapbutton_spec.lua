@@ -9,6 +9,7 @@ describe("MinimapButton", function()
 		"Logic/Session.lua",
 		"Logic/MinimapPosition.lua",
 		"Logic/Schema.lua",
+		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",

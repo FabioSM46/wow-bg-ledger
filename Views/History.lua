@@ -1,11 +1,13 @@
 -- Views/History.lua — the History tab: one row per match, sortable by column.
 --
 -- Views layer: it reads the matches the window hands it (ctx.filtered, the filter bar's
--- result, or every match of the character without one), sorts them through Query.Sort
--- and shows them. It computes no number: the honor comes from Query.MatchHonor (D11) and
--- every other value is a raw field of the record, only formatted here. The formatting,
--- the sort toggle, the scroll clamp and the scroll-bar geometry are pure functions,
--- tested with busted; only the frame code at the bottom touches the game.
+-- result, or every match of the scope shown without one), sorts them through Query.Sort
+-- and shows them. In the account scope a Character column names whose match each row is,
+-- read from ctx.keyOf (Account.Scope): the record itself does not carry it. It computes
+-- no number: the honor comes from Query.MatchHonor (D11) and every other value is a raw
+-- field of the record, only formatted here. The formatting, the sort toggle, the scroll
+-- clamp and the scroll-bar geometry are pure functions, tested with busted; only the
+-- frame code at the bottom touches the game.
 --
 -- Rows come from a fixed pool (History.MAX_ROWS at most) reused while scrolling: no frame
 -- is created per match. The mouse wheel scrolls, and a slim bar on the right shows where
@@ -33,6 +35,21 @@ History.COLUMNS = {
 	{ key = "kb", label = "KB", width = 40, justify = "RIGHT", descending = true },
 	{ key = "hk", label = "HK", width = 40, justify = "RIGHT", descending = true },
 	{ key = "deaths", label = "Deaths", width = 50, justify = "RIGHT", descending = true },
+}
+
+-- The columns in the account scope: the same, plus Character after Date, with Map and
+-- the numbers narrowed so the table still fits the content frame. Character is not
+-- sortable (sortable = false): Query.Sort sorts the records, which do not carry it.
+History.ACCOUNT_COLUMNS = {
+	{ key = "date", label = "Date", width = 112, justify = "LEFT", descending = true },
+	{ key = "character", label = "Character", width = 90, justify = "LEFT", sortable = false },
+	{ key = "map", label = "Map", width = 96, justify = "LEFT", descending = false },
+	{ key = "result", label = "Result", width = 48, justify = "LEFT", descending = false },
+	{ key = "duration", label = "Duration", width = 56, justify = "RIGHT", descending = true },
+	{ key = "honor", label = "Honor", width = 50, justify = "RIGHT", descending = true },
+	{ key = "kb", label = "KB", width = 40, justify = "RIGHT", descending = true },
+	{ key = "hk", label = "HK", width = 40, justify = "RIGHT", descending = true },
+	{ key = "deaths", label = "Deaths", width = 44, justify = "RIGHT", descending = true },
 }
 
 History.MISSING = "-"
@@ -68,12 +85,29 @@ local function plain(text)
 end
 
 local function column(key)
-	for _, entry in ipairs(History.COLUMNS) do
+	for _, entry in ipairs(History.ACCOUNT_COLUMNS) do
 		if entry.key == key then
 			return entry
 		end
 	end
 	return nil
+end
+
+-- The columns shown for a scope: History.ACCOUNT_COLUMNS for "account", History.COLUMNS
+-- for anything else.
+function History.Columns(scope)
+	if scope == "account" then
+		return History.ACCOUNT_COLUMNS
+	end
+	return History.COLUMNS
+end
+
+-- A character key for a cell: safe for a font string, "-" when unknown.
+local function characterText(character)
+	if type(character) ~= "string" or character == "" then
+		return History.MISSING
+	end
+	return plain(character)
 end
 
 -- A timestamp as History.DATE_FORMAT through dateFn (the game's date), or "-" when the
@@ -124,15 +158,18 @@ local function rowTime(match)
 end
 
 -- The cells of one row, as text, plus the colour key of the Result cell:
---   { date, map, result, duration, honor, kb, hk, deaths, resultColor }
--- Every missing value is "-". resultColor is nil for an unknown result (plain text).
-function History.FormatRow(match, dateFn)
+--   { date, character, map, result, duration, honor, kb, hk, deaths, resultColor }
+-- character is the character key the window names for the match (ctx.keyOf), given only
+-- in the account scope; the character cell is nil without it and "-" when it is "".
+-- Every other missing value is "-". resultColor is nil for an unknown result (plain text).
+function History.FormatRow(match, dateFn, character)
 	if type(match) ~= "table" then
 		match = {}
 	end
 	local map = match.map
 	return {
 		date = History.FormatTime(rowTime(match), dateFn),
+		character = character ~= nil and characterText(character) or nil,
 		map = (type(map) == "string" and map ~= "") and plain(map) or History.MISSING,
 		result = RESULT_LABEL[match.result] or History.MISSING,
 		resultColor = RESULT_COLOR[match.result],
@@ -153,14 +190,19 @@ local function raw(value)
 	return plain(value)
 end
 
--- The tooltip of a row: a title and the full record as { label, value } pairs.
-function History.TooltipLines(match, dateFn)
+-- The tooltip of a row: a title and the full record as { label, value } pairs. With a
+-- character (the account scope) the first pair names it.
+function History.TooltipLines(match, dateFn, character)
 	if type(match) ~= "table" then
 		match = {}
 	end
-	local row = History.FormatRow(match, dateFn)
+	local row = History.FormatRow(match, dateFn, character)
 	local title = row.map
-	local lines = {
+	local lines = {}
+	if character ~= nil then
+		lines[1] = { "Character", row.character }
+	end
+	for _, line in ipairs({
 		{ "Result", row.result },
 		{ "Start", History.FormatTime(match.startedAt, dateFn) },
 		{ "End", History.FormatTime(match.endedAt, dateFn) },
@@ -174,17 +216,19 @@ function History.TooltipLines(match, dateFn)
 		{ "Honorable kills", row.hk },
 		{ "Deaths", row.deaths },
 		{ "Instance", raw(match.instanceId) },
-	}
+	}) do
+		lines[#lines + 1] = line
+	end
 	return title, lines
 end
 
 -- The sort state after a click on a column header: the active column reverses, another
 -- column starts in its own default direction. The scroll position goes back to the top.
--- An unknown column leaves the state as it is. Returns a new table.
+-- An unknown or unsortable column leaves the state as it is. Returns a new table.
 function History.NextSort(state, key)
 	state = type(state) == "table" and state or History.state
 	local entry = column(key)
-	if entry == nil then
+	if entry == nil or entry.sortable == false then
 		return { column = state.column, descending = state.descending, offset = state.offset or 0 }
 	end
 	if state.column == key then
@@ -273,7 +317,7 @@ local function showTooltip(row)
 	if tip == nil or row.match == nil then
 		return
 	end
-	local title, lines = History.TooltipLines(row.match, gameDate())
+	local title, lines = History.TooltipLines(row.match, gameDate(), row.character)
 	tip:SetOwner(row, "ANCHOR_RIGHT")
 	tip:ClearLines()
 	-- Only r, g, b: AddLine's fourth argument is the wrap flag, not an alpha.
@@ -300,15 +344,21 @@ local function hideTooltip(row)
 	end
 end
 
-local function cell(parent, entry, x, height)
+local function cell(parent)
 	local fontString = Window.FontString(parent)
-	fontString:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 2, 0)
-	fontString:SetSize(entry.width - 4, height)
-	fontString:SetJustifyH(entry.justify)
 	if type(fontString.SetWordWrap) == "function" then
 		fontString:SetWordWrap(false)
 	end
 	return fontString
+end
+
+-- Puts a cell at x in its parent, entry.width wide.
+local function placeCell(fontString, parent, entry, x, height)
+	fontString:ClearAllPoints()
+	fontString:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 2, 0)
+	fontString:SetSize(entry.width - 4, height)
+	fontString:SetJustifyH(entry.justify)
+	fontString:Show()
 end
 
 local function placeThumb()
@@ -333,21 +383,27 @@ local function draw()
 	local state = History.state
 	state.offset = History.ClampOffset(state.offset, #rows, view.visible)
 	local dateFn = gameDate()
+	local showCharacter = view.columns == History.ACCOUNT_COLUMNS
 	for i, row in ipairs(view.pool) do
 		local match = rows[state.offset + i]
 		row.match = match
+		row.character = nil
+		if showCharacter and match ~= nil then
+			-- "" when the window names no character for it: the cell and tooltip show "-".
+			row.character = view.keyOf[match] or ""
+		end
 		if match == nil then
 			row:Hide()
 		else
-			local cells = History.FormatRow(match, dateFn)
-			for _, entry in ipairs(History.COLUMNS) do
+			local cells = History.FormatRow(match, dateFn, row.character)
+			for _, entry in ipairs(view.columns) do
 				row.cells[entry.key]:SetText(cells[entry.key])
 			end
 			Window.PaintText(row.cells.result, cells.resultColor or "text")
 			row:Show()
 		end
 	end
-	for _, entry in ipairs(History.COLUMNS) do
+	for _, entry in ipairs(view.columns) do
 		view.headers[entry.key].label:SetText(History.HeaderLabel(entry.key, state))
 	end
 	placeThumb()
@@ -376,37 +432,37 @@ local function onWheel(_, delta)
 	scroll(delta)
 end
 
-local function header(frame, entry, x)
+-- A header button for a column; layout() places it. An unsortable column has no click
+-- and no highlight.
+local function header(frame, entry)
 	local button = CreateFrame("Button", nil, frame)
-	button:SetPoint("TOPLEFT", frame, "TOPLEFT", x, 0)
-	button:SetSize(entry.width, History.HEADER_HEIGHT)
-	local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetAllPoints(button)
-	Window.PaintTexture(highlight, "highlight")
-	button.label = cell(button, entry, 0, History.HEADER_HEIGHT)
+	if entry.sortable ~= false then
+		local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+		highlight:SetAllPoints(button)
+		Window.PaintTexture(highlight, "highlight")
+		button:SetScript("OnClick", function()
+			History.state = History.NextSort(History.state, entry.key)
+			Window.Refresh()
+		end)
+	end
+	button.label = cell(button)
 	Window.PaintText(button.label, "muted")
-	button:SetScript("OnClick", function()
-		History.state = History.NextSort(History.state, entry.key)
-		Window.Refresh()
-	end)
 	return button
 end
 
+-- A pooled row, with a cell for every column of either scope; layout() places them.
 local function poolRow(frame, index)
 	local row = CreateFrame("Button", nil, frame)
 	row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(History.HEADER_HEIGHT + (index - 1) * History.ROW_HEIGHT))
-	row:SetSize(view.tableWidth, History.ROW_HEIGHT)
 	local highlight = row:CreateTexture(nil, "HIGHLIGHT")
 	highlight:SetAllPoints(row)
 	Window.PaintTexture(highlight, "highlight")
 	row.cells = {}
-	local x = 0
-	for _, entry in ipairs(History.COLUMNS) do
-		row.cells[entry.key] = cell(row, entry, x, History.ROW_HEIGHT)
+	for _, entry in ipairs(History.ACCOUNT_COLUMNS) do
+		row.cells[entry.key] = cell(row)
 		if entry.key ~= "result" then
 			Window.PaintText(row.cells[entry.key], "text")
 		end
-		x = x + entry.width
 	end
 	row:EnableMouseWheel(true)
 	row:SetScript("OnMouseWheel", onWheel)
@@ -433,18 +489,46 @@ local function poolRow(frame, index)
 	return row
 end
 
-function History.Build(frame, ctx)
-	view = { frame = frame, headers = {}, pool = {}, rows = {} }
-	view.visible = History.VisibleRows(ctx and ctx.height)
-	local x = 0
-	for _, entry in ipairs(History.COLUMNS) do
-		view.headers[entry.key] = header(frame, entry, x)
+-- Places the headers and the row cells for a column set and hides the others.
+local function layout(columns)
+	view.columns = columns
+	local shown, x = {}, 0
+	for _, entry in ipairs(columns) do
+		shown[entry.key] = true
+		local button = view.headers[entry.key]
+		button:ClearAllPoints()
+		button:SetPoint("TOPLEFT", view.frame, "TOPLEFT", x, 0)
+		button:SetSize(entry.width, History.HEADER_HEIGHT)
+		button:Show()
+		placeCell(button.label, button, entry, 0, History.HEADER_HEIGHT)
+		for _, row in ipairs(view.pool) do
+			placeCell(row.cells[entry.key], row, entry, x, History.ROW_HEIGHT)
+		end
 		x = x + entry.width
 	end
-	view.tableWidth = x
+	for key, button in pairs(view.headers) do
+		if not shown[key] then
+			button:Hide()
+			for _, row in ipairs(view.pool) do
+				row.cells[key]:Hide()
+			end
+		end
+	end
+	for _, row in ipairs(view.pool) do
+		row:SetSize(x, History.ROW_HEIGHT)
+	end
+end
+
+function History.Build(frame, ctx)
+	view = { frame = frame, headers = {}, pool = {}, rows = {}, keyOf = {} }
+	view.visible = History.VisibleRows(ctx and ctx.height)
+	for _, entry in ipairs(History.ACCOUNT_COLUMNS) do
+		view.headers[entry.key] = header(frame, entry)
+	end
 	for index = 1, view.visible do
 		view.pool[index] = poolRow(frame, index)
 	end
+	layout(History.Columns(ctx and ctx.scope))
 
 	view.track = frame:CreateTexture(nil, "BACKGROUND")
 	view.track:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -History.HEADER_HEIGHT)
@@ -461,6 +545,11 @@ function History.Refresh(_, ctx)
 	if view == nil then
 		return
 	end
+	local columns = History.Columns(ctx and ctx.scope)
+	if columns ~= view.columns then
+		layout(columns)
+	end
+	view.keyOf = ctx and type(ctx.keyOf) == "table" and ctx.keyOf or {}
 	local state = History.state
 	view.rows = Query.Sort(ctx and ctx.filtered or {}, state.column, state.descending)
 	draw()
