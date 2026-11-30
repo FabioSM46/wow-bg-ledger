@@ -42,8 +42,13 @@ describe("MinimapButton", function()
 	-- A 140-wide minimap centred at (1000, 700), at an effective scale of 2.
 	local function stubMinimap()
 		local frame = game.global("CreateFrame")("Frame", nil, game.global("UIParent"))
-		frame.GetWidth = function()
-			return 140
+		frame.width = 140
+		frame.hooks = {}
+		frame.GetWidth = function(self)
+			return self.width
+		end
+		frame.HookScript = function(self, name, fn)
+			self.hooks[name] = fn
 		end
 		frame.GetCenter = function()
 			return 1000, 700
@@ -189,6 +194,44 @@ describe("MinimapButton", function()
 			local x, y = anchor(MinimapButton.Frame())
 			near(75, x)
 			near(75, y)
+		end)
+
+		it("follows a minimap reshaped or resized after PLAYER_LOGIN", function()
+			start(v3(nil, { angle = 45, hidden = false }))
+			local h = math.sqrt(2) / 2 * 75
+			local x, y = anchor(MinimapButton.Frame())
+			near(h, x)
+			near(h, y)
+
+			-- A UI addon makes the minimap square after the button was placed.
+			shape = "SQUARE"
+			game.fire("PLAYER_ENTERING_WORLD")
+			x, y = anchor(MinimapButton.Frame())
+			near(75, x)
+			near(75, y)
+
+			-- Then resizes it: radius 200 / 2 + 5 = 105.
+			minimap.width = 200
+			minimap.hooks.OnSizeChanged(minimap)
+			x, y = anchor(MinimapButton.Frame())
+			near(105, x)
+			near(105, y)
+			assert.are.equal(45, ns.db.settings.minimap.angle)
+		end)
+
+		it("keeps a hidden button hidden on a later placement", function()
+			start(v3(nil, { angle = 45, hidden = true }))
+			game.fire("PLAYER_ENTERING_WORLD")
+			minimap.hooks.OnSizeChanged(minimap)
+			assert.is_false(MinimapButton.Frame():IsShown())
+		end)
+
+		it("paints a neutral disc under the icon", function()
+			start(v3())
+			local button = MinimapButton.Frame()
+			assert.is_table(button.disc)
+			assert.are.equal(button, button.disc.parent)
+			assert.are_not.equal(button.icon, button.disc)
 		end)
 
 		it("reads a minimap as round when GetMinimapShape is missing or raises", function()
@@ -414,6 +457,17 @@ describe("MinimapButton", function()
 			assert.are.equal(MinimapButton.ROUND_FALLBACK, MinimapButton.ApplyIcon(t))
 			local r, g, b = ns.ColorRGBA("neutral")
 			assert.are.same({ r, g, b }, t.vertex)
+		end)
+
+		it("paints the disc from the round background, or a plain fill when that is refused", function()
+			local t = texture({ [MinimapButton.ROUND_FALLBACK] = true })
+			assert.are.equal(MinimapButton.ROUND_FALLBACK, MinimapButton.ApplyDisc(t))
+			local r, g, b = ns.ColorRGBA("neutral")
+			assert.are.same({ r, g, b }, t.vertex)
+
+			t = texture({}, true)
+			assert.are.equal("colour", MinimapButton.ApplyDisc(t))
+			assert.are.same({ ns.ColorRGBA("neutral") }, t.color)
 		end)
 
 		it("ends with a plain neutral fill and never raises", function()

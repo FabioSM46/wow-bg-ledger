@@ -12,8 +12,9 @@
 --   /bgl minimap hides or shows the button (settings.minimap.hidden)
 --
 -- The button is unnamed (no global) and created on PLAYER_LOGIN, once the saved data is
--- loaded. It is not a secure frame and calls no protected API. The only OnUpdate script
--- runs while the button is being dragged and is removed when the drag stops.
+-- loaded; it is placed again on PLAYER_ENTERING_WORLD and when the minimap changes size.
+-- It is not a secure frame and calls no protected API. The only OnUpdate script runs while
+-- the button is being dragged and is removed when the drag stops.
 local _, ns = ...
 
 local MinimapButton = {}
@@ -35,6 +36,10 @@ MinimapButton.HINT_HIDE = "/bgl minimap: hide this button"
 
 -- The icon, tried in order: a PvP texture of the game's own, a crossed-swords icon, then a
 -- plain round background tinted with the neutral colour. A missing file never raises.
+-- Most clients' SetTexture reports nothing for a missing file, so the order above moves on
+-- only on a client that reports false or raises. What always holds is the disc: the same
+-- round background, tinted neutral, sits under the icon on its own layer, so a missing
+-- icon file shows a plain neutral disc inside the ring, never an empty hole.
 MinimapButton.ICONS = {
 	"Interface\\PvPRankBadges\\PvPRank06",
 	"Interface\\Icons\\Ability_DualWield",
@@ -61,8 +66,9 @@ function MinimapButton.TooltipLines(open)
 	return lines
 end
 
--- Sets a texture's file; true when the client took it. A client that reports false (or
--- raises) has no such file; one that reports nothing at all is taken at its word.
+-- Sets a texture's file; true unless the client reports false or raises. A client that
+-- reports nothing (the usual case) is taken at its word: the disc under the icon covers a
+-- file that turns out to be missing.
 local function trySetTexture(texture, path)
 	local ok, loaded = pcall(texture.SetTexture, texture, path)
 	return ok and loaded ~= false
@@ -79,6 +85,18 @@ function MinimapButton.ApplyIcon(texture)
 			return path
 		end
 	end
+	if trySetTexture(texture, MinimapButton.ROUND_FALLBACK) then
+		local r, g, b = ns.ColorRGBA("neutral")
+		pcall(texture.SetVertexColor, texture, r, g, b)
+		return MinimapButton.ROUND_FALLBACK
+	end
+	Window.PaintTexture(texture, "neutral")
+	return "colour"
+end
+
+-- Paints the disc under the icon: the round minimap background tinted neutral, or a plain
+-- neutral fill when even that file is refused. Returns the path used, or "colour".
+function MinimapButton.ApplyDisc(texture)
 	if trySetTexture(texture, MinimapButton.ROUND_FALLBACK) then
 		local r, g, b = ns.ColorRGBA("neutral")
 		pcall(texture.SetVertexColor, texture, r, g, b)
@@ -250,7 +268,8 @@ local function build()
 	local background = button:CreateTexture(nil, "BACKGROUND")
 	background:SetSize(20, 20)
 	background:SetPoint("CENTER", button, "CENTER", 0, 0)
-	pcall(background.SetTexture, background, MinimapButton.ROUND_FALLBACK)
+	MinimapButton.ApplyDisc(background)
+	button.disc = background
 
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	icon:SetSize(17, 17)
@@ -274,6 +293,13 @@ local function build()
 	button:SetScript("OnDragStart", onDragStart)
 	button:SetScript("OnDragStop", onDragStop)
 
+	-- A UI addon can resize the minimap after this file's PLAYER_LOGIN: follow its new edge.
+	if type(map.HookScript) == "function" then
+		pcall(map.HookScript, map, "OnSizeChanged", function()
+			MinimapButton.Update()
+		end)
+	end
+
 	MinimapButton.Update()
 end
 
@@ -286,6 +312,13 @@ ns.On("PLAYER_LOGIN", function()
 	if button == nil then
 		build()
 	end
+end)
+
+-- Placed once more after every loading screen: an addon that reshapes the minimap (a new
+-- GetMinimapShape answer or size) may have done so after PLAYER_LOGIN, and addon load order
+-- is not guaranteed. Update only re-reads the shape and size; it saves nothing.
+ns.On("PLAYER_ENTERING_WORLD", function()
+	MinimapButton.Update()
 end)
 
 ns.Slash.Register("minimap", function()
