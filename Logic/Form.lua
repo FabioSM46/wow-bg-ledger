@@ -66,6 +66,13 @@ local function ordered(matches)
 	return sorted
 end
 
+-- The finished matches in time order, oldest first (the ordering above), for the other pure
+-- modules that read "the last n matches" by the same rule (Logic/Projection.lua). Returns a
+-- new dense array; the matches themselves are not copied.
+function Form.Ordered(matches)
+	return ordered(matches)
+end
+
 -- A count argument as a whole number of at least 1, or nil when it is not usable.
 local function count(value)
 	if not isNumber(value) or value < 1 then
