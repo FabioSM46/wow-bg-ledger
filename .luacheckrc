@@ -10,7 +10,9 @@ exclude_files = {
   "lua_modules/",
 }
 
--- Written by the addon: SavedVariables and slash command names.
+-- Written by the addon: SavedVariables and slash command names. The minimap button's frame
+-- name, BGLedgerMinimapButton (D13), is a global too, but CreateFrame sets it and no Lua code
+-- reads or writes it, so luacheck never sees it.
 globals = {
   "BGLedgerDB",
   "SLASH_BGLEDGER1",

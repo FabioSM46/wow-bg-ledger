@@ -114,3 +114,22 @@ to offset on a round minimap or on the edge of a square or partly square one, as
 dragging) is the pure `Logic/MinimapPosition.lua`. Its angle and `/bgl minimap`'s hidden flag
 are saved in `settings.minimap` (schema v4). No launcher bar, no right-click menu. This follows
 D10 and the "No UI library" rule of `AGENTS.md`.
+
+## D13 — The minimap button has a global frame name
+
+The minimap button of D12 is created as `BGLedgerMinimapButton`, the one global frame name the
+addon creates, as a deliberate exception to the "No global leaks" rule of `AGENTS.md`. Minimap
+button collectors (EllesmereUIMinimap's button group, MinimapButtonBag-style addons) gather
+only children of `Minimap` that are `Button`s with a global name that does not end in digits
+and are at least 20 px wide; an unnamed button stays alone on the minimap edge. The name is
+only a frame name: no Lua code of the addon reads or writes that global, which is why
+`.luacheckrc` does not list it. The button is created when `Views/MinimapButton.lua` loads, so
+a collector that scans at login finds it, and the saved angle and hidden flag are applied on
+the addon's `ADDON_LOADED`. Once a collector reparents the button, the collector owns its
+position: the button re-places itself (on `PLAYER_ENTERING_WORLD`, on a minimap resize) and
+lets a drag move it and save an angle only while its parent is `Minimap`. That re-placement
+never shows or hides the button; only the saved flag on `ADDON_LOADED` and `/bgl minimap` do,
+so a button another addon hid stays hidden. Ownership is read from the parent alone: a
+collector that leaves the parent as `Minimap` and only re-anchors the button would see it
+moved back after a loading screen. The targeted collectors reparent. Click, tooltip and
+`/bgl minimap` work in both cases.
