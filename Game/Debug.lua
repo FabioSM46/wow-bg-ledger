@@ -464,7 +464,19 @@ local function factionLine(id)
 	if okLegacy ~= true then
 		return "C_Reputation " .. modern .. ", GetFactionInfoByID " .. okLegacy
 	end
-	return "GetFactionInfoByID (" .. join(6, name, standing, barMin, barMax, value) .. ")"
+	return "GetFactionInfoByID (" .. join(5, name, standing, barMin, barMax, value) .. ")"
+end
+
+-- A candidate faction's name through whichever API answers, or nil.
+local function factionName(id)
+	local ok, data = call(reputationApi().GetFactionDataByID, id)
+	if ok == true and type(data) == "table" and type(data.name) == "string" then
+		return data.name
+	end
+	local okLegacy, name = call(GetFactionInfoByID, id)
+	if okLegacy == true and type(name) == "string" then
+		return name
+	end
 end
 
 -- A reputation list entry as (name, factionID, isHeader, standing, value), or nil.
@@ -487,7 +499,8 @@ local function looksLikeBattleground(name, header)
 end
 
 -- The reputation list scan: factions under an "Alliance/Horde Forces" header or named like
--- the Darkspear Islands, other than the candidates. Collapsed headers hide their factions.
+-- the Darkspear Islands, other than the candidates. Candidates are excluded by ID and by
+-- name: an older GetFactionInfo returns no factionID. Collapsed headers hide their factions.
 local function scanReputationList()
 	local count, source = firstAnswer("number", {
 		{ fn = reputationApi().GetNumFactions, label = "C_Reputation" },
@@ -497,16 +510,20 @@ local function scanReputationList()
 		out("faction: reputation list " .. source)
 		return
 	end
-	local known, header, found = {}, nil, 0
+	local known, knownName, header, found = {}, {}, nil, 0
 	for _, id in ipairs(Debug.BG_FACTION_IDS) do
 		known[id] = true
+		local name = factionName(id)
+		if name ~= nil then
+			knownName[string.lower(name)] = true
+		end
 	end
 	for i = 1, count do
 		local name, id, isHeader, standing, value = factionEntry(i)
 		if type(name) == "string" then
 			if isHeader then
 				header = name
-			elseif not known[id] and looksLikeBattleground(name, header) then
+			elseif not known[id] and not knownName[string.lower(name)] and looksLikeBattleground(name, header) then
 				found = found + 1
 				out(
 					string.format(

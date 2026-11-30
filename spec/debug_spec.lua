@@ -595,11 +595,14 @@ describe("/bgl debug", function()
 				return "Faction " .. id, "description", 4, 0, 3000, 250
 			end)
 			game.setGlobal("GetNumFactions", function()
-				return 2
+				return 3
 			end)
 			game.setGlobal("GetFactionInfo", function(i)
 				if i == 1 then
 					return "Horde Forces", "", 4, 0, 0, 0, false, false, true
+				elseif i == 2 then
+					-- An older signature with no factionID: the candidate is excluded by name.
+					return "Faction 510", "", 4, 0, 3000, 250, false, false, false, false
 				end
 				return "Example Outriders",
 					"",
@@ -621,8 +624,9 @@ describe("/bgl debug", function()
 			assert.truthy(chatContains('mark: 99003 "Other Mark of Honor" count 1 (bag scan)'))
 			assert.truthy(chatContains("marks: bag scan via GetContainerNumSlots, 1 slots, 1 other marks"))
 			assert.truthy(chatContains('faction: 510 GetFactionInfoByID ("Faction 510", 4, 0, 3000, 250)'))
-			assert.truthy(chatContains('faction: list 2 "Example Outriders" id 99004 under "Horde Forces" (5, 4000)'))
-			assert.truthy(chatContains("faction: reputation list via GetNumFactions, 2 entries, 1 other matches"))
+			assert.truthy(chatContains('faction: list 3 "Example Outriders" id 99004 under "Horde Forces" (5, 4000)'))
+			assert.truthy(chatContains("faction: reputation list via GetNumFactions, 3 entries, 1 other matches"))
+			assert.is_false(chatContains("faction: list 2"))
 		end)
 	end)
 end)
