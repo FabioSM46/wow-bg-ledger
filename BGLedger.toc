@@ -12,6 +12,8 @@
 Core.lua
 Logic\Result.lua
 Logic\Stats.lua
+Logic\Records.lua
+Logic\Form.lua
 Logic\Query.lua
 Logic\ChartData.lua
 Logic\Scoreboard.lua
