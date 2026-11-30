@@ -27,6 +27,7 @@ Chat.EMPTY = "Play a battleground: it will be recorded automatically."
 local HELP = {
 	"/bgl: a summary of your battlegrounds",
 	"/bgl show: open or close the window (/bgl show reset: back to the middle of the screen)",
+	"/bgl minimap: hide or show the minimap button",
 	"/bgl debug: toggle the log of battleground events",
 	"/bgl debug dump: print one snapshot of the game values",
 	"/bgl help: this list",
