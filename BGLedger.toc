@@ -1,0 +1,44 @@
+## Interface: 16001
+## Title: BG Ledger
+## Notes: A permanent record of your battlegrounds: results, honor, marks and statistics.
+## Version: 0.1.0
+## SavedVariables: BGLedgerDB
+
+# Load order: the dispatcher first (every later file registers through ns.On),
+# then the pure logic, then the game integration that uses both, then the views: the
+# colours first, the window shell and the chart toolkit next, then the filter bar, the chat
+# view and the tab files, which register with the window when they load, and last the
+# minimap button, which opens the window.
+Core.lua
+Logic\Result.lua
+Logic\Stats.lua
+Logic\Trends.lua
+Logic\Records.lua
+Logic\Form.lua
+Logic\TurnInStats.lua
+Logic\Projection.lua
+Logic\Query.lua
+Logic\ChartData.lua
+Logic\Scoreboard.lua
+Logic\Reputation.lua
+Logic\TurnIns.lua
+Logic\Session.lua
+Logic\MinimapPosition.lua
+Logic\Schema.lua
+Logic\Account.lua
+Game\Slash.lua
+Game\Debug.lua
+Game\Tracker.lua
+Game\TurnIns.lua
+Game\Goals.lua
+Views\Colors.lua
+Views\Window.lua
+Views\Charts.lua
+Views\Filters.lua
+Views\History.lua
+Views\Chat.lua
+Views\Summary.lua
+Views\ChartsTab.lua
+Views\TrendsTab.lua
+Views\GoalsTab.lua
+Views\MinimapButton.lua
