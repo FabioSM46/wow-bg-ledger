@@ -30,7 +30,7 @@ Goal: every battleground is recorded automatically, and `/bgl` prints a summary 
   - map, date and time, duration, faction, character (name + realm)
   - result: win, loss, draw, or left early (left before the match ended); win and loss are
     verified in game, draw and left early are not yet (see "Match detection" below)
-- [ ] Honor earned in the match: the scoreboard's Honor value for your row, with the currency
+- [x] Honor earned in the match: the scoreboard's Honor value for your row, with the currency
   difference before and after only as a fallback; your honor total is the game's own (D11)
 - [x] Marks earned, derived from the result: defaults win 3, draw 1, loss 1, left early 0, configurable
 - [ ] Find out how the client reports the end of a match and a draw (see "Match detection" below)
@@ -137,13 +137,16 @@ WoW has no built-in chart widget, so the addon draws its own:
 ## Open questions
 
 - What does `GetBattlefieldWinner()` return for a draw on WoW Forever? Verify with `/bgl debug`.
-- Does `GetBattlefieldWinner()` stay non-nil inside a finished battleground until the player is
-  out of it, `/reload` included? A finished battleground is told from a new one on the same map
-  by the winner alone (issue #43: the old 150 s re-enter window dropped back-to-back Alterac
-  Valley matches), and a new entry also needs an active queue slot.
-- Without an instance ID, how often does map-only rejoin detection attach an entry to the wrong
-  match (for example two Alterac Valley matches in a row)?
+- Does `GetBattlefieldWinner()` stay non-nil inside a finished battleground after a `/reload`?
+  A finished battleground is told from a new one on the same map by the winner alone (issue
+  #43), and a new entry also needs an active queue slot. Back-to-back Alterac Valley matches
+  95 s apart are now both recorded (checked in game); the `/reload` case is still unchecked.
+- Without an instance ID, an open match whose end the addon never saw (for example a crash or
+  disconnect right at the end) is continued by the next match on the same map, which then
+  overwrites it. How often does that happen in practice? (Back-to-back matches whose end was
+  seen are recorded separately, checked 95 s apart.)
 
 Answered in game (see "Verified in game" above): there is no usable instance ID in
 `GetBattlefieldStatus`, honor is currency 1792, `CreateLine` is supported, `0` = Horde, and the
-own scoreboard row is identified by its GUID.
+own scoreboard row is identified by its GUID, and the scoreboard's Honor column equals the
+currency difference for the match (D11).
