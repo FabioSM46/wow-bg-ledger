@@ -703,6 +703,52 @@ describe("match tracker", function()
 			})
 			assert.is_nil(ns.Tracker.ReadHonor())
 		end)
+
+		it("reads the honor cap from the currency's maxQuantity", function()
+			game.setGlobal("C_CurrencyInfo", {
+				GetCurrencyInfo = function(id)
+					if id == 1792 then
+						return { name = "Honor", quantity = 1200, maxQuantity = 25000 }
+					end
+					return nil
+				end,
+			})
+			assert.are.equal(25000, ns.Tracker.ReadHonorMax())
+		end)
+
+		it("reads the cap from the currency the honor was read from", function()
+			bg.honorId = 392
+			bg.honor = 300
+			assert.are.equal(300, ns.Tracker.ReadHonor())
+			local asked = {}
+			game.setGlobal("C_CurrencyInfo", {
+				GetCurrencyInfo = function(id)
+					asked[#asked + 1] = id
+					return { name = "Honor", quantity = 300, maxQuantity = id == 392 and 75000 or 1 }
+				end,
+			})
+			assert.are.equal(75000, ns.Tracker.ReadHonorMax())
+			assert.are.same({ 392 }, asked)
+		end)
+
+		it("is nil, never 0, when the game reports no cap", function()
+			for _, max in ipairs({ 0, -1, "25000", 0 / 0 }) do
+				game.setGlobal("C_CurrencyInfo", {
+					GetCurrencyInfo = function()
+						return { name = "Honor", quantity = 10, maxQuantity = max }
+					end,
+				})
+				assert.is_nil(ns.Tracker.ReadHonorMax())
+			end
+			game.setGlobal("C_CurrencyInfo", {
+				GetCurrencyInfo = function()
+					error("boom")
+				end,
+			})
+			assert.is_nil(ns.Tracker.ReadHonorMax())
+			game.setGlobal("C_CurrencyInfo", nil)
+			assert.is_nil(ns.Tracker.ReadHonorMax())
+		end)
 	end)
 
 	it("logs each Session outcome only in debug mode", function()

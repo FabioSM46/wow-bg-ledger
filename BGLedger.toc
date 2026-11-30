@@ -28,6 +28,7 @@ Logic\Account.lua
 Game\Slash.lua
 Game\Debug.lua
 Game\Tracker.lua
+Game\Goals.lua
 Views\Colors.lua
 Views\Window.lua
 Views\Charts.lua
