@@ -195,6 +195,19 @@ describe("Trends", function()
 			assert.are.equal(25, buckets[1].honor)
 		end)
 
+		it("keeps the newest 5000 units of a longer range", function()
+			local to = at(2025, 11, 30)
+			local from = to - 6000 * DAY
+			local matches = { match(from + 100, "win", 1), match(to - 100, "win", 2) }
+			local buckets = Trends.Buckets(matches, defaults(), "day", from, to, dateOf)
+			assert.are.equal(5000, #buckets)
+			assert.are.equal(to - 5000 * DAY, buckets[1].start)
+			assert.are.equal(to - DAY, buckets[5000].start)
+			assert.are.equal(0, buckets[1].games)
+			assert.are.equal(1, buckets[5000].games)
+			assert.are.equal(2, buckets[5000].honor)
+		end)
+
 		it("starts at from and labels nothing when dateOf is missing", function()
 			local from = at(2025, 11, 1, 5)
 			local buckets = Trends.Buckets({ match(from + 10) }, defaults(), "day", from, from + DAY, nil)

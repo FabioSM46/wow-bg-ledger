@@ -50,21 +50,17 @@ local function calendar(dateOf, ts)
 end
 
 -- The start of the unit holding ts: its midnight for a day, the midnight of its Monday for
--- a week. ts itself when the calendar fields are not readable.
+-- a week, both from Stats.PeriodBounds so there is one rule for the start of a day and of a
+-- week. ts itself when the calendar fields are not readable.
 local function unitStart(unit, ts, dateOf)
-	local t = calendar(dateOf, ts)
-	if not t or not (isNumber(t.hour) and isNumber(t.min) and isNumber(t.sec)) then
+	local bounds = Stats.PeriodBounds(ts, calendar(dateOf, ts))
+	if not bounds then
 		return ts
 	end
-	local start = ts - (t.hour * 3600 + t.min * 60 + t.sec)
 	if unit == "week" then
-		if not isNumber(t.wday) then
-			return ts
-		end
-		-- Days since Monday: Monday (2) -> 0, Sunday (1) -> 6.
-		start = start - ((t.wday + 5) % 7) * SECONDS_PER_DAY
+		return bounds.week
 	end
-	return start
+	return bounds.today
 end
 
 -- A short label for the unit starting at ts: "MM-DD" of the day, or of the Monday for a
@@ -96,7 +92,8 @@ end
 -- included (games 0, winrate nil), each
 -- { start, label, games, wins, losses, draws, left, winrate, honor, marks }.
 -- A match belongs to the bucket of its endedAt (startedAt when it has no end); matches
--- outside [from, to) are ignored. Returns an empty array when unit is unknown or the
+-- outside [from, to) are ignored. A range of more than 5000 units keeps the newest 5000.
+-- Returns an empty array when unit is unknown or the
 -- range is empty or not made of numbers.
 function Trends.Buckets(matches, settings, unit, from, to, dateOf)
 	local buckets = {}
@@ -108,6 +105,8 @@ function Trends.Buckets(matches, settings, unit, from, to, dateOf)
 	local first = unitStart(unit, from, dateOf)
 	local count = math.ceil((to - first) / step)
 	if count > MAX_BUCKETS then
+		-- Keep the newest units: slide the first bucket forward by whole units.
+		first = first + (count - MAX_BUCKETS) * step
 		count = MAX_BUCKETS
 	end
 
@@ -210,8 +209,9 @@ function Trends.PeriodRange(period, now, dateTable, matches)
 		return from, to, "day"
 	end
 
-	-- By week: back to the Monday of the first match's week, forward to next Monday.
-	local sinceMondayToday = (dateTable.wday + 5) % 7
+	-- By week: back to the Monday of the first match's week, forward to next Monday. The
+	-- week start comes from Stats.PeriodBounds for both ends.
+	local sinceMondayToday = (today - bounds.week) / SECONDS_PER_DAY
 	local sinceMondayFrom = (sinceMondayToday - daysBack) % 7
 	return from - sinceMondayFrom * SECONDS_PER_DAY, bounds.week + 7 * SECONDS_PER_DAY, "week"
 end
