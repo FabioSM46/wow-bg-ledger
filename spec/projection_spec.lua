@@ -58,7 +58,10 @@ describe("Projection", function()
 			local pace = Projection.HonorPace(series(2, 100))
 			assert.is_nil(pace.perMatch)
 			assert.is_nil(pace.perHour)
-			assert.are.same({ kind = "lastN", n = 20, matches = 2, seconds = 1200 }, pace.basis)
+			assert.are.same(
+				{ kind = "lastN", n = 20, matches = 2, seconds = 1200, turnins = 0, turninValue = 0 },
+				pace.basis
+			)
 		end)
 
 		it("gives no pace for no matches or a non-table argument", function()
@@ -72,7 +75,10 @@ describe("Projection", function()
 			assert.are.equal(100, pace.perMatch)
 			-- 300 honor over 1800 s of play is 600 an hour.
 			assert.are.equal(600, pace.perHour)
-			assert.are.same({ kind = "lastN", n = 20, matches = 3, seconds = 1800 }, pace.basis)
+			assert.are.same(
+				{ kind = "lastN", n = 20, matches = 3, seconds = 1800, turnins = 0, turninValue = 0 },
+				pace.basis
+			)
 		end)
 
 		it("reads only the last n matches, newest by time, whatever the input order", function()
@@ -90,7 +96,10 @@ describe("Projection", function()
 
 			local five = Projection.HonorPace(list, { n = 5 })
 			assert.are.equal(100, five.perMatch)
-			assert.are.same({ kind = "lastN", n = 5, matches = 5, seconds = 3000 }, five.basis)
+			assert.are.same(
+				{ kind = "lastN", n = 5, matches = 5, seconds = 3000, turnins = 0, turninValue = 0 },
+				five.basis
+			)
 		end)
 
 		it("skips matches without known honor or without one of the four results", function()
@@ -150,7 +159,10 @@ describe("Projection", function()
 			end
 			local recent = Projection.HonorPace(list, { kind = "days", now = NOW })
 			assert.are.equal(200, recent.perMatch)
-			assert.are.same({ kind = "days", days = 7, matches = 3, seconds = 1800 }, recent.basis)
+			assert.are.same(
+				{ kind = "days", days = 7, matches = 3, seconds = 1800, turnins = 0, turninValue = 0 },
+				recent.basis
+			)
 
 			local longer = Projection.HonorPace(list, { kind = "days", days = 30, now = NOW })
 			assert.are.equal(125, longer.perMatch)
@@ -195,7 +207,10 @@ describe("Projection", function()
 			list[2].reputation = { [OTHER] = 500 }
 			local pace = Projection.ReputationPace(list, FACTION)
 			assert.are.equal(60, pace.perMatch)
-			assert.are.same({ kind = "lastN", n = 20, matches = 3, seconds = 0 }, pace.basis)
+			assert.are.same(
+				{ kind = "lastN", n = 20, matches = 3, seconds = 0, turnins = 0, turninValue = 0 },
+				pace.basis
+			)
 		end)
 
 		it("gives no pace with fewer than three matches for that faction", function()
@@ -220,7 +235,10 @@ describe("Projection", function()
 			end
 			local pace = Projection.ReputationPace(list, FACTION, { kind = "days", days = 7, now = NOW })
 			assert.are.equal(20, pace.perMatch)
-			assert.are.same({ kind = "days", days = 7, matches = 3, seconds = 0 }, pace.basis)
+			assert.are.same(
+				{ kind = "days", days = 7, matches = 3, seconds = 0, turnins = 0, turninValue = 0 },
+				pace.basis
+			)
 		end)
 
 		it("keeps a zero or negative pace", function()
@@ -229,6 +247,135 @@ describe("Projection", function()
 				-20,
 				Projection.ReputationPace(withReputation(series(3, 0), { -10, -20, -30 }), FACTION).perMatch
 			)
+		end)
+	end)
+
+	describe("mark turn-ins", function()
+		-- A turn-in record of Logic/TurnIns.lua at time at, with honor and reputation.
+		local function turnin(at, honor, reputation)
+			return { at = at, questId = 9100, marks = { [9200] = 3 }, honor = honor, reputation = reputation }
+		end
+
+		-- series(3, 100) ends at NOW - 3h, NOW - 2h and NOW - 1h; the oldest started 600 s
+		-- before it ended. The window runs from FROM to NOW (with now) or LAST (without).
+		local FROM = NOW - 3 * 3600 - 600
+		local LAST = NOW - 3600
+
+		it("adds the turn-in honor before dividing by the matches and the match time", function()
+			local pace = Projection.HonorPace(series(3, 100), { turnins = { turnin(NOW - 2 * 3600, 300) } })
+			-- 300 match honor + 300 turn-in honor over 3 matches and 1800 s.
+			assert.are.equal(200, pace.perMatch)
+			assert.are.equal(1200, pace.perHour)
+			assert.are.same(
+				{ kind = "lastN", n = 20, matches = 3, seconds = 1800, turnins = 1, turninValue = 300 },
+				pace.basis
+			)
+		end)
+
+		it("counts both edges of the window, up to the last match without now", function()
+			local list = { turnin(FROM - 1, 1000), turnin(FROM, 30), turnin(LAST, 60), turnin(LAST + 1, 1000) }
+			local pace = Projection.HonorPace(series(3, 100), { turnins = list })
+			assert.are.equal(2, pace.basis.turnins)
+			assert.are.equal(90, pace.basis.turninValue)
+			assert.are.equal(130, pace.perMatch)
+		end)
+
+		it("runs the window up to now when it is given", function()
+			local list = { turnin(LAST + 1, 30), turnin(NOW, 60), turnin(NOW + 1, 1000) }
+			local pace = Projection.HonorPace(series(3, 100), { now = NOW, turnins = list })
+			assert.are.equal(2, pace.basis.turnins)
+			assert.are.equal(90, pace.basis.turninValue)
+
+			local days = Projection.HonorPace(series(3, 100), { kind = "days", now = NOW, turnins = list })
+			assert.are.equal(2, days.basis.turnins)
+			assert.are.equal(130, days.perMatch)
+		end)
+
+		it("starts the window at the earliest match's end when it has no start time", function()
+			local matches = series(3, 100)
+			matches[1].startedAt = nil
+			local list = { turnin(FROM, 1000), turnin(NOW - 3 * 3600, 30) }
+			local pace = Projection.HonorPace(matches, { turnins = list })
+			assert.are.equal(1, pace.basis.turnins)
+			assert.are.equal(30, pace.basis.turninValue)
+		end)
+
+		it("starts the window at the oldest picked match, not at older ones", function()
+			-- 25 matches: the last 20 are picked; a turn-in before the 20th from the end is out.
+			local matches = series(25, 100)
+			local list = { turnin(NOW - 21 * 3600, 1000), turnin(NOW - 20 * 3600, 40) }
+			local pace = Projection.HonorPace(matches, { turnins = list })
+			assert.are.equal(1, pace.basis.turnins)
+			assert.are.equal(102, pace.perMatch)
+		end)
+
+		it("adds the faction's turn-in reputation and ignores the other factions", function()
+			local matches = series(3, 100)
+			for _, m in ipairs(matches) do
+				m.reputation = { [FACTION] = 20 }
+			end
+			local list = {
+				turnin(NOW - 2 * 3600, 75, { [FACTION] = 30, [OTHER] = 500 }),
+				turnin(NOW - 2 * 3600, 75, { [OTHER] = 500 }),
+				turnin(NOW - 2 * 3600, 75),
+			}
+			local pace = Projection.ReputationPace(matches, FACTION, { turnins = list })
+			assert.are.equal(30, pace.perMatch)
+			assert.are.same(
+				{ kind = "lastN", n = 20, matches = 3, seconds = 0, turnins = 1, turninValue = 30 },
+				pace.basis
+			)
+			local other = Projection.ReputationPace(matches, OTHER, { turnins = list })
+			assert.is_nil(other.perMatch)
+			assert.are.equal(0, other.basis.turnins)
+			assert.are.equal(0, Projection.ReputationPace(matches, nil, { turnins = list }).basis.turnins)
+		end)
+
+		it("ignores malformed turn-ins and modifies nothing", function()
+			local matches = series(3, 100)
+			local inside = NOW - 2 * 3600
+			local list = {
+				"not a record",
+				turnin(nil, 1000),
+				turnin("soon", 1000),
+				turnin(inside, nil),
+				turnin(inside, "75"),
+				turnin(inside, 0 / 0),
+				turnin(inside, 150),
+			}
+			list[4].reputation = { [FACTION] = "50" }
+			local before, listBefore = helper.copy(matches), helper.copy(list)
+			local pace = Projection.HonorPace(matches, { turnins = list })
+			assert.are.equal(1, pace.basis.turnins)
+			assert.are.equal(150, pace.basis.turninValue)
+			assert.are.equal(0, Projection.ReputationPace(matches, FACTION, { turnins = list }).basis.turnins)
+			assert.are.same(before, matches)
+			assert.are.equal(#listBefore, #list)
+			for i = 2, #list do
+				assert.are.same(listBefore[i].at, list[i].at)
+				assert.are.same(listBefore[i].reputation, list[i].reputation)
+			end
+		end)
+
+		it("gives the old result without turn-ins", function()
+			local matches = series(4, 120)
+			local old = Projection.HonorPace(matches)
+			assert.are.same(old, Projection.HonorPace(matches, { turnins = {} }))
+			assert.are.same(old, Projection.HonorPace(matches, { turnins = "x" }))
+			assert.are.equal(0, old.basis.turnins)
+			assert.are.equal(0, old.basis.turninValue)
+		end)
+
+		it("never makes a pace appear with too few matches", function()
+			local pace = Projection.HonorPace(series(2, 100), { now = NOW, turnins = { turnin(NOW - 3600, 5000) } })
+			assert.is_nil(pace.perMatch)
+			assert.is_nil(pace.perHour)
+			assert.are.equal(2, pace.basis.matches)
+			assert.are.equal(1, pace.basis.turnins)
+
+			local none = Projection.HonorPace({}, { now = NOW, turnins = { turnin(NOW - 3600, 5000) } })
+			assert.is_nil(none.perMatch)
+			assert.are.equal(0, none.basis.turnins)
 		end)
 	end)
 

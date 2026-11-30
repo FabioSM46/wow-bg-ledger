@@ -18,6 +18,8 @@
 --
 -- The paces follow the window's scope (this character or the whole account); the current
 -- honor and reputation are always the current character's, and each block says so.
+-- The paces count the scope's mark turn-ins too (ctx.turnins, issue #97); the basis line
+-- names them when any were counted.
 --
 -- The window shell (Views/Window.lua) handles unusable saved data, no match yet and the
 -- match in progress. The tab registers with ownMatches: it reads ctx.matches, not the
@@ -95,7 +97,8 @@ local function fraction(part, total)
 	return math.max(0, math.min(1, part / total))
 end
 
--- "Based on the last 20 matches (17 with honor)." or "Based on the last 7 days (...)".
+-- "Based on the last 20 matches (17 with honor)." or "Based on the last 7 days (...)",
+-- with " + 3 turn-ins" before the full stop when the pace counted mark turn-ins.
 local function basisLine(basis, what)
 	if type(basis) ~= "table" then
 		return nil
@@ -106,7 +109,16 @@ local function basisLine(basis, what)
 	else
 		span = string.format("the last %d matches", basis.n or 0)
 	end
-	return string.format("Based on %s (%d with %s).", span, basis.matches or 0, what)
+	local turnins = ""
+	if isNumber(basis.turnins) and basis.turnins > 0 then
+		turnins = string.format(" + %d turn-in%s", basis.turnins, basis.turnins == 1 and "" or "s")
+	end
+	return string.format("Based on %s (%d with %s)%s.", span, basis.matches or 0, what, turnins)
+end
+
+-- The options of a pace: the last DEFAULT_LAST_N matches and the turn-ins of the scope.
+local function paceOptions(input)
+	return { kind = "lastN", n = Projection.DEFAULT_LAST_N, now = input.now, turnins = input.turnins }
 end
 
 local function scopeLine(scope)
@@ -169,7 +181,7 @@ local function honorBlock(input, goals, rate)
 		return block
 	end
 
-	local pace = Projection.HonorPace(input.matches, { kind = "lastN", n = Projection.DEFAULT_LAST_N })
+	local pace = Projection.HonorPace(input.matches, paceOptions(input))
 	local basis = type(pace.basis) == "table" and pace.basis or nil
 	block.notes[#block.notes + 1] = basisLine(basis, "honor")
 	block.notes[#block.notes + 1] = scopeLine(input.scope)
@@ -253,7 +265,7 @@ local function reputationBlock(input, goals, rate)
 		return block
 	end
 
-	local pace = Projection.ReputationPace(input.matches, id, { kind = "lastN", n = Projection.DEFAULT_LAST_N })
+	local pace = Projection.ReputationPace(input.matches, id, paceOptions(input))
 	local basis = type(pace.basis) == "table" and pace.basis or nil
 	block.notes[#block.notes + 1] = basisLine(basis, "this reputation")
 	block.notes[#block.notes + 1] = scopeLine(input.scope)
@@ -283,6 +295,8 @@ end
 
 -- What the tab shows. Pure. input = {
 --   matches      the matches of the window's scope (ctx.matches): the paces
+--   turnins      the mark turn-ins of the same scope (ctx.turnins), added to the paces
+--                inside their window (Logic/Projection.lua); nil counts none
 --   now          the clock;  dateOf(ts) = date("*t", ts), for the estimated date
 --   goals        Schema.GoalSettings(db, maxHonor)
 --   honor        the current character's honor (Tracker.ReadHonor), or nil
@@ -633,6 +647,7 @@ local function refresh(frame, ctx)
 	local t = tracker()
 	local data = GoalsTab.Data({
 		matches = ctx.matches,
+		turnins = ctx.turnins,
 		now = ctx.now,
 		dateOf = dateOf,
 		goals = goals,

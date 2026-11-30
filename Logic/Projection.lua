@@ -11,13 +11,27 @@
 -- read, never modified, and every function returns new tables.
 --
 -- Every pace carries its basis, so a view can say what a projection is based on:
---   basis = { kind, n, days, matches, seconds }
+--   basis = { kind, n, days, matches, seconds, turnins, turninValue }
 --     kind     "lastN" (the last n matches that carry the value) or "days" (the matches
 --              that ended in the last `days` days before now)
 --     n        the number of matches asked for (kind "lastN"), nil otherwise
 --     days     the number of days asked for (kind "days"), nil otherwise
 --     matches  how many matches the pace was computed from
 --     seconds  the match time the hourly pace was computed from (honor only), 0 when none
+--     turnins      how many mark turn-ins were counted (HonorPace and ReputationPace with
+--                  opts.turnins), 0 otherwise
+--     turninValue  their summed honor or reputation, 0 when none were counted
+--
+-- Mark turn-ins (issue #97). HonorPace and ReputationPace take opts.turnins, the turn-in
+-- records of Logic/TurnIns.lua ({ at, questId, marks, honor, reputation = { [factionId] =
+-- n } }), read, never modified. The turn-ins counted are those whose numeric at falls in
+-- the sample window, both edges inclusive: from the earliest time of the picked matches
+-- (startedAt, else endedAt) to opts.now when it is a number, else to the latest time of
+-- the picked matches (endedAt, else startedAt). Without a picked match there is no window
+-- and no turn-in is counted. Their value is added to the match value before dividing: the
+-- number of matches and the match time stay those of the matches, and MIN_MATCHES still
+-- counts matches only, so turn-ins never make a pace appear. Known effect: a large batch
+-- of turn-ins inside the window raises the pace until the window moves past it.
 local _, ns = ...
 
 local Projection = {}
@@ -110,22 +124,80 @@ local function sample(matches, opts, valueOf)
 	return picked, basis
 end
 
+-- The first numeric value among the given ones, or nil.
+local function firstNumber(a, b)
+	if isNumber(a) then
+		return a
+	end
+	if isNumber(b) then
+		return b
+	end
+	return nil
+end
+
+-- The turn-ins of the sample window (see the top of this file) and the sum of their
+-- values. valueOf(turnin) gives a turn-in's value; a turn-in whose value is not a number,
+-- or whose at is not a number, is skipped. Returns count, total; 0, 0 without a window.
+local function turnInsOf(picked, turnins, now, valueOf)
+	if type(turnins) ~= "table" then
+		return 0, 0
+	end
+	local from, to
+	for _, entry in ipairs(picked) do
+		local m = entry.match
+		local first = firstNumber(m.startedAt, m.endedAt)
+		local last = firstNumber(m.endedAt, m.startedAt)
+		if first ~= nil and (from == nil or first < from) then
+			from = first
+		end
+		if last ~= nil and (to == nil or last > to) then
+			to = last
+		end
+	end
+	if isNumber(now) then
+		to = now
+	end
+	if from == nil or to == nil then
+		return 0, 0
+	end
+	local counted, total = 0, 0
+	for _, turnin in ipairs(turnins) do
+		if type(turnin) == "table" and isNumber(turnin.at) and turnin.at >= from and turnin.at <= to then
+			local value = valueOf(turnin)
+			if isNumber(value) then
+				counted = counted + 1
+				total = total + value
+			end
+		end
+	end
+	return counted, total
+end
+
 -- The honor pace over recent matches.
 --
 -- opts = { kind = "lastN" | "days", n = 20, days = 7, now }: kind "lastN" (the default)
 -- reads the last n finished matches whose honor is known (Stats.MatchHonor); kind "days"
--- reads those that ended in the last `days` days before now, and needs now.
+-- reads those that ended in the last `days` days before now, and needs now. opts.turnins
+-- adds the honor of the mark turn-ins in the sample window (see the top of this file).
 --
 -- Returns { perMatch, perHour, basis }:
---   perMatch  the honor earned per match, nil with fewer than MIN_MATCHES matches
+--   perMatch  the honor earned per match (turn-in honor included), nil with fewer than
+--             MIN_MATCHES matches
 --   perHour   the honor earned per hour of match time, over the matches whose duration
---             is known (duration, or endedAt - startedAt); nil with fewer than
---             MIN_MATCHES such matches
+--             is known (duration, or endedAt - startedAt), turn-in honor included; nil
+--             with fewer than MIN_MATCHES such matches
 --   basis     see the top of this file; basis.matches counts the matches with honor,
 --             basis.seconds the match time perHour divides by
 function Projection.HonorPace(matches, opts)
 	local picked, basis = sample(matches, opts, Stats.MatchHonor)
-	local honor, timedHonor, seconds, timed = 0, 0, 0, 0
+	local now, turnins
+	if type(opts) == "table" then
+		now, turnins = opts.now, opts.turnins
+	end
+	local counted, extra = turnInsOf(picked, turnins, now, function(turnin)
+		return turnin.honor
+	end)
+	local honor, timedHonor, seconds, timed = extra, extra, 0, 0
 	for _, entry in ipairs(picked) do
 		honor = honor + entry.value
 		local length = matchSeconds(entry.match)
@@ -137,6 +209,8 @@ function Projection.HonorPace(matches, opts)
 	end
 	basis.matches = #picked
 	basis.seconds = seconds
+	basis.turnins = counted
+	basis.turninValue = extra
 
 	local pace = { basis = basis }
 	if #picked >= Projection.MIN_MATCHES then
@@ -150,7 +224,8 @@ end
 
 -- The reputation pace with one faction over recent matches: the mean of
 -- match.reputation[factionId] over the matches that carry a number for that faction (a
--- match without one is skipped, so it does not dilute the pace). opts as in HonorPace.
+-- match without one is skipped, so it does not dilute the pace). opts as in HonorPace;
+-- opts.turnins adds turnin.reputation[factionId] of the turn-ins in the sample window.
 --
 -- Returns { perMatch, basis }: perMatch nil with fewer than MIN_MATCHES matches or a nil
 -- factionId; it may be zero or negative (a reputation loss). basis.seconds is always 0.
@@ -162,12 +237,24 @@ function Projection.ReputationPace(matches, factionId, opts)
 		end
 		return reputation[factionId]
 	end)
-	local total = 0
+	local now, turnins
+	if type(opts) == "table" then
+		now, turnins = opts.now, opts.turnins
+	end
+	local counted, extra = turnInsOf(picked, turnins, now, function(turnin)
+		if factionId == nil or type(turnin.reputation) ~= "table" then
+			return nil
+		end
+		return turnin.reputation[factionId]
+	end)
+	local total = extra
 	for _, entry in ipairs(picked) do
 		total = total + entry.value
 	end
 	basis.matches = #picked
 	basis.seconds = 0
+	basis.turnins = counted
+	basis.turninValue = extra
 
 	local pace = { basis = basis }
 	if #picked >= Projection.MIN_MATCHES then

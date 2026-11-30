@@ -352,6 +352,31 @@ describe("GoalsTab", function()
 			assert.are.equal("15000", rows(data.honor)["Current (this character)"])
 		end)
 
+		it("counts the scope's turn-ins in the paces and names them in the basis line", function()
+			local turnins = {
+				{ at = NOW - 2 * DAY, questId = 9100, honor = 600, reputation = { [730] = 100, [890] = 900 } },
+				{ at = NOW - 1 * DAY, questId = 9100, honor = 900 },
+				-- Before the oldest match: outside the window.
+				{ at = NOW - 9 * DAY, questId = 9100, honor = 5000, reputation = { [730] = 5000 } },
+			}
+			local data = GoalsTab.Data(input({ turnins = turnins }))
+			-- 1500 match honor + 1500 turn-in honor over 5 matches.
+			assert.are.equal("600", rows(data.honor)["Per match"])
+			assert.are.equal("17", rows(data.honor)["Matches left"])
+			assert.are.equal("Based on the last 20 matches (5 with honor) + 2 turn-ins.", data.honor.notes[1])
+			-- 250 match reputation + 100 turn-in reputation over 5 matches.
+			assert.are.equal("70.0", rows(data.reputation)["Per match"])
+			assert.are.equal(
+				"Based on the last 20 matches (5 with this reputation) + 1 turn-in.",
+				data.reputation.notes[1]
+			)
+
+			-- No turn-in in the window: the lines are those without turn-ins.
+			local none = GoalsTab.Data(input({ turnins = { turnins[3] } }))
+			assert.are.same(GoalsTab.Data(input()), none)
+			assert.are.equal("Based on the last 20 matches (5 with honor).", none.honor.notes[1])
+		end)
+
 		it("does not modify the matches or the goals", function()
 			local value = input()
 			local before = helper.copy(value.matches)
@@ -525,6 +550,16 @@ describe("GoalsTab", function()
 			assert.truthy(text:find("Based on the last 20 matches (9 with honor).", 1, true))
 			assert.truthy(text:find("Pace of every character of the account.", 1, true))
 			assert.truthy(text:find("15000", 1, true))
+			assert.are.same({}, game.errors)
+		end)
+
+		it("counts the scope's turn-ins in the paces", function()
+			local db = store(fixture())
+			db.chars[KEY].turnins = { { at = NOW - DAY, questId = 9100, honor = 1500 } }
+			open(db)
+			local text = shown()
+			assert.truthy(text:find("Based on the last 20 matches (5 with honor) + 1 turn-in.", 1, true))
+			assert.truthy(text:find("Based on the last 20 matches (5 with this reputation).", 1, true))
 			assert.are.same({}, game.errors)
 		end)
 
