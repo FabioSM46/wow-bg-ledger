@@ -94,27 +94,39 @@ function TurnInStats.Periods(turnins, now, dateTable)
 	return periods
 end
 
--- The display rows of a reputation table (a summary's reputation).
---
--- names maps a faction ID to its name; the caller reads the names from the game, this
--- layer does not. A faction without a string name shows as "Faction <id>".
--- Returns a dense array of { factionId, name, value }, sorted by value descending, then by
--- name, then by faction ID. Entries without a usable ID or a numeric value are skipped.
-function TurnInStats.FactionLines(reputation, names)
+-- The marks spent in a marks table (a summary's marks): the sum of its numeric values, 0
+-- when it holds none. Entries without a usable ID or a numeric value are skipped.
+function TurnInStats.MarkTotal(marks)
+	local total = 0
+	if type(marks) ~= "table" then
+		return total
+	end
+	for id, n in pairs(marks) do
+		if isId(id) and isNumber(n) then
+			total = total + n
+		end
+	end
+	return total
+end
+
+-- The display rows of an { [id] = n } table, named from names (a missing name shows as
+-- prefix .. " " .. id), keyed by key: a dense array sorted by value descending, then by
+-- name, then by ID.
+local function namedLines(map, names, prefix, key)
 	local rows = {}
-	if type(reputation) ~= "table" then
+	if type(map) ~= "table" then
 		return rows
 	end
 	if type(names) ~= "table" then
 		names = {}
 	end
-	for factionId, value in pairs(reputation) do
-		if isId(factionId) and isNumber(value) then
-			local name = names[factionId]
+	for id, value in pairs(map) do
+		if isId(id) and isNumber(value) then
+			local name = names[id]
 			if type(name) ~= "string" or name == "" then
-				name = "Faction " .. tostring(factionId)
+				name = prefix .. " " .. tostring(id)
 			end
-			rows[#rows + 1] = { factionId = factionId, name = name, value = value }
+			rows[#rows + 1] = { [key] = id, name = name, value = value }
 		end
 	end
 	table.sort(rows, function(a, b)
@@ -124,7 +136,25 @@ function TurnInStats.FactionLines(reputation, names)
 		if a.name ~= b.name then
 			return a.name < b.name
 		end
-		return tostring(a.factionId) < tostring(b.factionId)
+		return tostring(a[key]) < tostring(b[key])
 	end)
 	return rows
+end
+
+-- The display rows of a reputation table (a summary's reputation).
+--
+-- names maps a faction ID to its name; the caller reads the names from the game, this
+-- layer does not. A faction without a string name shows as "Faction <id>".
+-- Returns a dense array of { factionId, name, value }, sorted by value descending, then by
+-- name, then by faction ID. Entries without a usable ID or a numeric value are skipped.
+function TurnInStats.FactionLines(reputation, names)
+	return namedLines(reputation, names, "Faction", "factionId")
+end
+
+-- The display rows of a marks table (a summary's marks), as FactionLines does for
+-- reputation: names maps an item ID to its name, read by the game layer; a mark without a
+-- string name shows as "Mark <id>". Returns a dense array of { itemId, name, value }, in
+-- the same order.
+function TurnInStats.MarkLines(marks, names)
+	return namedLines(marks, names, "Mark", "itemId")
 end

@@ -25,6 +25,7 @@ describe("mark turn-in recorder", function()
 		"C_Reputation",
 		"C_Timer",
 		"GetItemCount",
+		"GetItemInfo",
 		"GetRealmName",
 		"UnitName",
 		"time",
@@ -264,5 +265,36 @@ describe("mark turn-in recorder", function()
 		ns.db = nil
 		turnIn(8383, 3, 75, 106)
 		assert.has_no.errors(runTimers)
+	end)
+
+	describe("Names", function()
+		it("reads the mark names through C_Item, then GetItemInfo, and the visible factions", function()
+			game.setGlobal("C_Item", {
+				GetItemNameByID = function(id)
+					if id == AV_MARK then
+						return "Alpha Mark"
+					end
+					return nil
+				end,
+			})
+			game.setGlobal("GetItemInfo", function(id)
+				if id == 20558 then
+					return "Beta Mark"
+				end
+				return nil
+			end)
+			local names = ns.GameTurnIns.Names()
+			assert.are.same({ [AV_MARK] = "Alpha Mark", [20558] = "Beta Mark" }, names.marks)
+			-- Only Stormpike reads in the stubbed client: the other factions are absent.
+			assert.are.same({ [STORMPIKE] = "Faction 730" }, names.factions)
+		end)
+
+		it("leaves every name absent on a client that answers nothing, or raises", function()
+			state.reputation = {}
+			game.setGlobal("GetItemInfo", function()
+				error("item not cached")
+			end)
+			assert.are.same({ marks = {}, factions = {} }, ns.GameTurnIns.Names())
+		end)
 	end)
 end)

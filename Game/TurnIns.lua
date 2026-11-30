@@ -114,6 +114,43 @@ function GameTurnIns.Snapshot()
 	return snapshot
 end
 
+-- A non-empty string, or nil.
+local function text(value)
+	if type(value) == "string" and value ~= "" then
+		return value
+	end
+	return nil
+end
+
+-- The name of an item, or nil when the game does not answer (an item not in the client's
+-- cache yet): C_Item.GetItemNameByID, then GetItemInfo, both guarded.
+local function itemName(id)
+	local name
+	if type(C_Item) == "table" then
+		name = text(safe(C_Item.GetItemNameByID, id))
+	end
+	return name or text(safe(GetItemInfo, id))
+end
+
+-- The names the views show next to turn-in numbers (issue #71):
+--   { marks = { [itemId] = name }, factions = { [factionId] = name } }
+-- for the mark items and the battleground factions. A name the game does not report is
+-- absent: Logic/TurnInStats.lua then shows the ID. A faction the character cannot see
+-- (the other side's) reads no name.
+function GameTurnIns.Names()
+	local names = { marks = {}, factions = {} }
+	for _, id in ipairs(TurnIns.MARK_ITEM_IDS) do
+		names.marks[id] = itemName(id)
+	end
+	for _, id in ipairs(TurnIns.FactionIds()) do
+		local reading = Tracker.ReadReputation(id)
+		if type(reading) == "table" then
+			names.factions[id] = text(reading.name)
+		end
+	end
+	return names
+end
+
 local function sortedPairs(map)
 	local keys = {}
 	for key in pairs(map) do

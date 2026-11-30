@@ -202,3 +202,19 @@ function Account.Scope(db, scope, charKey)
 	end
 	return matches, keys, keyOf
 end
+
+-- The turn-ins a scope covers, as Scope does for matches:
+--   "account"    every character's turn-ins, exactly as AllTurnIns returns them
+--   "character"  the turn-ins of charKey, in stored order; none when charKey is nil or not
+--                in the store, or when the character has no turnins array
+-- Any other scope (nil included) reads as "character". The list is always a new array,
+-- never the stored list itself.
+function Account.ScopeTurnIns(db, scope, charKey)
+	if scope == "account" then
+		return (Account.AllTurnIns(db))
+	end
+	if type(db) ~= "table" or type(db.chars) ~= "table" or type(charKey) ~= "string" or charKey == "" then
+		return {}
+	end
+	return charTurnIns(db.chars[charKey])
+end

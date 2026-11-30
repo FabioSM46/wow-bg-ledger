@@ -5,9 +5,10 @@
 -- layer 1"); it only formats them. Collect and FormatSummary take plain data and are
 -- tested with busted; only the slash handlers at the bottom read the game.
 --
---   /bgl          totals, one line per map, today / this week / all time, the honor now
---   /bgl account  the same summary over every character of the account (Account.AllMatches),
---                 under a line naming how many characters it covers
+--   /bgl          totals, one line per map, today / this week / all time, the honor now,
+--                 then one line of mark turn-ins when any is recorded (issue #71)
+--   /bgl account  the same summary over every character of the account (Account.AllMatches
+--                 and Account.AllTurnIns), under a line naming how many characters it covers
 --   /bgl help     the list of commands
 --
 -- /bgl show is registered by Views/Window.lua, /bgl goal by Game/Goals.lua.
@@ -18,6 +19,7 @@ ns.Chat = Chat
 
 local Stats = assert(ns.Stats, "Logic/Stats.lua must be loaded before Views/Chat.lua")
 local Account = assert(ns.Account, "Logic/Account.lua must be loaded before Views/Chat.lua")
+local TurnInStats = assert(ns.TurnInStats, "Logic/TurnInStats.lua must be loaded before Views/Chat.lua")
 
 -- The colours come from ns.Colors (Views/Colors.lua); this file writes no colour literal.
 assert(ns.Colors, "Views/Colors.lua must be loaded before Views/Chat.lua")
@@ -109,14 +111,20 @@ end
 --   settings   BGLedgerDB.settings
 --   now        the current timestamp; dateTable = date("*t", now)
 --   honorNow   the honor total the game reports (Tracker.ReadHonor), or nil
--- Returns { total, byMap, today, week, open, honorNow }; today and week are nil when the
--- period bounds cannot be computed.
-function Chat.Collect(matches, open, settings, now, dateTable, honorNow)
+--   turnins    the recorded mark turn-ins (a list), or nil
+-- Returns { total, byMap, today, week, open, honorNow, turnins }; today and week are nil
+-- when the period bounds cannot be computed; turnins is the all-time
+-- TurnInStats.Summarize of the turn-ins, nil when none is recorded.
+function Chat.Collect(matches, open, settings, now, dateTable, honorNow, turnins)
 	local data = {
 		total = Stats.Summarize(matches, settings),
 		byMap = Stats.ByMap(matches, settings),
 		honorNow = honorNow,
 	}
+	local turninSummary = TurnInStats.Summarize(turnins)
+	if turninSummary.count > 0 then
+		data.turnins = turninSummary
+	end
 	local bounds = Stats.PeriodBounds(now, dateTable)
 	if bounds ~= nil then
 		data.today = Stats.Summarize(Stats.Filter(matches, bounds.today, nil), settings)
@@ -128,8 +136,28 @@ function Chat.Collect(matches, open, settings, now, dateTable, honorNow)
 	return data
 end
 
--- The chat lines of the summary, from what Collect returns. Pure: returns a list of strings.
-function Chat.FormatSummary(data, colors)
+-- "Turn-ins: N, honor H, reputation: <faction> +R, ...", the line of a turn-in summary
+-- (TurnInStats.Summarize), or nil when it counts none. factionNames maps a faction ID to its
+-- name (read by the game layer); a missing name shows the ID. The honor shows "-" when no
+-- turn-in reported one; the reputation part is left out when no turn-in gave any.
+function Chat.TurnInLine(summary, factionNames)
+	if type(summary) ~= "table" or type(summary.count) ~= "number" or summary.count < 1 then
+		return nil
+	end
+	local honor = type(summary.honor) == "number" and string.format("%d", summary.honor) or "-"
+	local line = string.format("Turn-ins: %d, honor %s", summary.count, honor)
+	local parts = {}
+	for i, row in ipairs(TurnInStats.FactionLines(summary.reputation, factionNames)) do
+		parts[i] = string.format("%s %+d", plain(row.name), row.value)
+	end
+	if #parts > 0 then
+		line = line .. ", reputation: " .. table.concat(parts, ", ")
+	end
+	return line
+end
+
+-- The match part of the summary: every line FormatSummary prints but the turn-in line.
+local function matchLines(data, colors)
 	local lines = {}
 	local open = data.open
 	if open ~= nil then
@@ -187,6 +215,17 @@ function Chat.FormatSummary(data, colors)
 	return lines
 end
 
+-- The chat lines of the summary, from what Collect returns, and factionNames for the
+-- turn-in line (see Chat.TurnInLine). Pure: returns a list of strings.
+function Chat.FormatSummary(data, colors, factionNames)
+	local lines = matchLines(data, colors)
+	local turnin = Chat.TurnInLine(data.turnins, factionNames)
+	if turnin ~= nil then
+		lines[#lines + 1] = turnin
+	end
+	return lines
+end
+
 -- The first line of /bgl account: "Account: N characters", N from Account.Characters.
 function Chat.AccountHeader(characterCount)
 	local count = type(characterCount) == "number" and characterCount == characterCount and characterCount or 0
@@ -226,6 +265,16 @@ local function currentChar(db)
 	return char
 end
 
+-- The faction names of the turn-in line, read through Game/TurnIns.lua only when a turn-in
+-- is shown: nil (the IDs show) when there is none or the game layer is missing.
+local function factionNames(data)
+	if data.turnins == nil or ns.GameTurnIns == nil then
+		return nil
+	end
+	local ok, names = pcall(ns.GameTurnIns.Names)
+	return ok and type(names) == "table" and names.factions or nil
+end
+
 local function summary()
 	local db = ns.db
 	if type(db) ~= "table" then
@@ -235,9 +284,11 @@ local function summary()
 	local char = currentChar(db)
 	local matches = char and type(char.matches) == "table" and char.matches or {}
 	local open = char and char.open or nil
+	local turnins = char and type(char.turnins) == "table" and char.turnins or nil
 	local now = time()
 	local honorNow = ns.Tracker and ns.Tracker.ReadHonor() or nil
-	printLines(Chat.FormatSummary(Chat.Collect(matches, open, db.settings, now, date("*t", now), honorNow), ns.Colors))
+	local data = Chat.Collect(matches, open, db.settings, now, date("*t", now), honorNow, turnins)
+	printLines(Chat.FormatSummary(data, ns.Colors, factionNames(data)))
 end
 
 -- /bgl account: every character's matches. The match being recorded is the current
@@ -253,8 +304,8 @@ local function accountSummary()
 	local open = char and char.open or nil
 	local now = time()
 	local honorNow = ns.Tracker and ns.Tracker.ReadHonor() or nil
-	local lines =
-		Chat.FormatSummary(Chat.Collect(matches, open, db.settings, now, date("*t", now), honorNow), ns.Colors)
+	local data = Chat.Collect(matches, open, db.settings, now, date("*t", now), honorNow, Account.AllTurnIns(db))
+	local lines = Chat.FormatSummary(data, ns.Colors, factionNames(data))
 	table.insert(lines, 1, Chat.AccountHeader(#Account.Characters(db)))
 	printLines(lines)
 end
