@@ -19,9 +19,10 @@
 --           as a line on the right axis). Each chart is a toolkit handle made the first
 --           time it is shown and redrawn with :Update.
 --
--- The window shell (Views/Window.lua) handles the states every tab shares: unusable saved
--- data, no match yet, no match for the filters and the match in progress. A period with no
--- battleground shows TrendsTab.NO_MATCH and keeps the period button, to pick another one.
+-- The window shell (Views/Window.lua) handles unusable saved data, no match yet and the
+-- match in progress. The tab registers with ownMatches, so the shell does not hide it when
+-- the filter bar's period keeps no match: a selection with no battleground in the tab's
+-- period shows TrendsTab.NO_MATCH and keeps the period button, to pick another one.
 local _, ns = ...
 
 local TrendsTab = {}
@@ -110,8 +111,14 @@ end
 -- The matches of the tab: matches through the filter bar's map and result filters, with
 -- its period left out (the tab has its own). state is Window.filter. Pure.
 function TrendsTab.Source(matches, state)
-	state = type(state) == "table" and state or {}
-	return Filters.Apply(matches, { map = state.map, result = state.result, period = "all" })
+	-- A copy of the whole state with only the period overridden, so a filter the bar gains
+	-- later applies here as on the other tabs.
+	local filters = {}
+	for key, value in pairs(type(state) == "table" and state or {}) do
+		filters[key] = value
+	end
+	filters.period = "all"
+	return Filters.Apply(matches, filters)
 end
 
 -- The rolling winrate at the end of each bucket: for bucket i, the entry of rolling (from
@@ -495,4 +502,6 @@ end
 -- Exposed so a spec can register the tab again on the same frame.
 TrendsTab.Build, TrendsTab.Refresh = build, refresh
 
-Window.RegisterTab("trends", build, refresh)
+-- ownMatches: the tab reads ctx.matches through TrendsTab.Source, so a filter bar period
+-- that keeps no match must not hide it behind the shell's "No match for these filters.".
+Window.RegisterTab("trends", build, refresh, { ownMatches = true })

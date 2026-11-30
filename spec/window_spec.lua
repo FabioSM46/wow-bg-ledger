@@ -68,7 +68,7 @@ describe("Window", function()
 	end
 
 	-- A tab whose build and refresh count their calls.
-	local function spyTab(key)
+	local function spyTab(key, opts)
 		local spy = { builds = 0, refreshes = 0 }
 		Window.RegisterTab(key, function(frame, ctx)
 			spy.builds = spy.builds + 1
@@ -78,7 +78,7 @@ describe("Window", function()
 			spy.refreshes = spy.refreshes + 1
 			spy.frame = frame
 			spy.ctx = ctx
-		end)
+		end, opts)
 		return spy
 	end
 
@@ -404,6 +404,24 @@ describe("Window", function()
 
 			Window.SetMatchFilter(nil)
 			assert.are.equal(2, #history.ctx.filtered)
+		end)
+
+		it("leaves an empty filter to a tab that picks its own matches", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			local trends = spyTab("trends", { ownMatches = true })
+			Window.SetMatchFilter(function()
+				return {}
+			end)
+			Window.Show()
+			Window.Select("trends")
+			assert.is_true(trends.frame:IsShown())
+			assert.are.same({}, trends.ctx.filtered)
+			assert.are.equal(1, #trends.ctx.matches)
+			assert.falsy(visibleText():find(Window.NO_MATCH, 1, true))
+
+			-- Registered again without the option, the shell's sentence is back.
+			spyTab("trends")
+			assert.truthy(visibleText():find(Window.NO_MATCH, 1, true))
 		end)
 
 		it("does not recurse when the filter bar or a tab refreshes the window itself", function()
