@@ -571,8 +571,18 @@ local function yOf(value, low, high, plot)
 end
 
 -- The three labels of a vertical axis, at the plot's base, middle and top.
+-- A collapsed axis (max not above min) labels only its base: the mid and max entries keep their
+-- place with an empty text, so no label repeats the min or sits at the top with its value.
 local function yLabels(scale, plot, ratio)
 	local low, mid, high = axisRange(scale)
+	if high <= low then
+		local base = plot.y + plot.height
+		return {
+			{ text = Charts.AxisText(low, ratio), y = base },
+			{ text = "", y = base },
+			{ text = "", y = plot.y },
+		}
+	end
 	return {
 		{ text = Charts.AxisText(low, ratio), y = plot.y + plot.height },
 		{ text = Charts.AxisText(mid, ratio), y = yOf(mid, low, high, plot) },

@@ -294,6 +294,25 @@ describe("Charts", function()
 			}, layout.axis.y)
 		end)
 
+		it("labels only the base of a collapsed axis", function()
+			for _, s in ipairs({ { min = 0, max = 0 }, { min = 3, max = 1 }, "broken" }) do
+				local layout = Charts.LineLayout({ { points = points(2) } }, s, WIDTH, PLOT_HEIGHT, PLOT_OPTS)
+				local low = type(s) == "table" and s.min or 0
+				assert.are.same({
+					{ text = Charts.AxisText(low), y = 104 },
+					{ text = "", y = 104 },
+					{ text = "", y = 4 },
+				}, layout.axis.y)
+				assert.are.equal(104, layout.series[1].dots[1].y)
+			end
+			local columns = Charts.ColumnLayout({ { value = 1 } }, { min = 0, max = 0 }, WIDTH, PLOT_HEIGHT, {
+				labelWidth = 34,
+				overlay = { points = { { y = 1 } }, scale = { min = 0, max = 0 } },
+			})
+			assert.are.equal("", columns.axis.y[3].text)
+			assert.are.equal("", columns.axis.right[2].text)
+		end)
+
 		it("paints an unknown series colour neutral and survives broken input", function()
 			local layout = Charts.LineLayout({ "junk", { color = "bogus", points = points(1) } }, "broken", nil, nil)
 			assert.are.equal(1, #layout.series)
