@@ -116,6 +116,31 @@ describe("TrendsTab", function()
 		game.fire("ADDON_LOADED", "BGLedger")
 	end
 
+	describe("load order", function()
+		it("comes after every file it asserts on in BGLedger.toc", function()
+			local position = {}
+			local index = 0
+			for entry in io.lines("BGLedger.toc") do
+				if entry ~= "" and not entry:find("^#") then
+					index = index + 1
+					position[(entry:gsub("\\", "/"))] = index
+				end
+			end
+			local own = assert(position["Views/TrendsTab.lua"])
+			for _, dependency in ipairs({
+				"Logic/Trends.lua",
+				"Logic/Form.lua",
+				"Logic/ChartData.lua",
+				"Views/Window.lua",
+				"Views/Charts.lua",
+				"Views/Filters.lua",
+				"Views/ChartsTab.lua",
+			}) do
+				assert.is_true((position[dependency] or math.huge) < own, dependency)
+			end
+		end)
+	end)
+
 	describe("Source", function()
 		before_each(function()
 			start(nil)

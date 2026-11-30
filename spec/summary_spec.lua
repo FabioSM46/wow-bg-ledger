@@ -7,12 +7,16 @@ describe("Summary", function()
 		"Core.lua",
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
+		"Logic/Records.lua",
+		"Logic/Form.lua",
+		"Logic/Query.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
 		"Views/Window.lua",
+		"Views/History.lua",
 		"Views/Chat.lua",
 		"Views/Summary.lua",
 	}
@@ -92,6 +96,29 @@ describe("Summary", function()
 		Summary, Chat = ns.Summary, ns.Chat
 		game.fire("ADDON_LOADED", "BGLedger")
 	end
+
+	describe("load order", function()
+		it("comes after every file it asserts on in BGLedger.toc", function()
+			local position = {}
+			local index = 0
+			for entry in io.lines("BGLedger.toc") do
+				if entry ~= "" and not entry:find("^#") then
+					index = index + 1
+					position[(entry:gsub("\\", "/"))] = index
+				end
+			end
+			local own = assert(position["Views/Summary.lua"])
+			for _, dependency in ipairs({
+				"Logic/Records.lua",
+				"Logic/Form.lua",
+				"Views/Window.lua",
+				"Views/History.lua",
+				"Views/Chat.lua",
+			}) do
+				assert.is_true((position[dependency] or math.huge) < own, dependency)
+			end
+		end)
+	end)
 
 	describe("Data", function()
 		before_each(function()
@@ -259,17 +286,19 @@ describe("Summary", function()
 			for i = 1, 6 do
 				matches[i] = match("Map " .. i, "win", TODAY + i, 10)
 			end
+			local data = Summary.Data(ctx(matches), DATE)
+			data.form = nil -- the Form section's room is checked in its own tests
 			-- 6 top rows, a blank row and the map header leave 3 rows: 2 maps and the fold.
-			local rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 11)
+			local rows = Summary.Rows(data, 11)
 			assert.are.equal(4, #rows.maps)
 			assert.are.equal("...and 4 more maps", rows.maps[4].label)
 			assert.is_true(rows.maps[4].fold)
 
-			rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 13)
+			rows = Summary.Rows(data, 13)
 			assert.are.equal(6, #rows.maps)
 			assert.are.equal("...and 2 more maps", rows.maps[6].label)
 
-			rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 14)
+			rows = Summary.Rows(data, 14)
 			assert.are.equal(7, #rows.maps)
 			assert.is_nil(rows.maps[7].fold)
 		end)
@@ -277,6 +306,187 @@ describe("Summary", function()
 		it("escapes a pipe in a map name", function()
 			local rows = Summary.Rows(Summary.Data(ctx({ match("A|cffB", "win", TODAY, 0) }), DATE))
 			assert.are.equal("A||cffB", rows.maps[2].label)
+		end)
+	end)
+
+	describe("FormData", function()
+		before_each(function()
+			start(nil)
+		end)
+
+		-- A stand-in for the game's date: "D<t>" for the record date, "T<t>" otherwise.
+		local function dateFn(format, timestamp)
+			if format == "%Y-%m-%d" then
+				return "D" .. timestamp
+			end
+			return "T" .. timestamp
+		end
+
+		local function colors(form)
+			local out = {}
+			for i, square in ipairs(form.strip) do
+				out[i] = square.color
+			end
+			return out
+		end
+
+		it("is nil with no match, or no match with a result", function()
+			assert.is_nil(Summary.FormData({}, settings(), dateFn))
+			assert.is_nil(Summary.FormData({ { map = "Warsong Gulch", endedAt = TODAY } }, settings(), dateFn))
+			assert.is_nil(Summary.Data(ctx({}), DATE).form)
+		end)
+
+		it("strips the results oldest first, coloured by state, with map, result and date on hover", function()
+			local form = Summary.FormData(fixture(), settings(), dateFn)
+			-- Time order: the Arathi draw and leave (same end, list order), the loss, two wins.
+			assert.are.same({ "neutral", "neutral", "loss", "win", "win" }, colors(form))
+			local last = form.strip[5]
+			assert.are.equal("Warsong Gulch", last.title)
+			assert.are.same({ { "Result", "Win" }, { "Date", "T" .. (TODAY + 20) } }, last.lines)
+			assert.are.same({ "Result", "Left" }, form.strip[2].lines[1])
+		end)
+
+		it("shows only the last Summary.STRIP results", function()
+			local matches = {}
+			for i = 1, 12 do
+				matches[i] = match("Warsong Gulch", i <= 2 and "loss" or "win", TODAY + i, 0)
+			end
+			local form = Summary.FormData(matches, settings(), dateFn)
+			assert.are.equal(Summary.STRIP, #form.strip)
+			assert.are.equal("win", form.strip[1].color)
+			assert.are.equal("T" .. (TODAY + 3), form.strip[1].lines[2][2])
+		end)
+
+		it("shows the last-20 winrate and the streaks from Logic/Form.lua", function()
+			local form = Summary.FormData(fixture(), settings(), dateFn)
+			assert.are.equal("Last 20: 40%", form.recent)
+			assert.are.equal(
+				"Current streak: 2 wins    Longest win streak: 2 wins    Longest loss streak: 1 loss",
+				form.streak
+			)
+		end)
+
+		it("says none after a draw or an early leave, and - for a streak that never happened", function()
+			local matches = { match("Arathi Basin", "loss", TODAY, 0), match("Arathi Basin", "left", TODAY + 1, 0) }
+			local form = Summary.FormData(matches, settings(), dateFn)
+			assert.are.equal(
+				"Current streak: none    Longest win streak: -    Longest loss streak: 1 loss",
+				form.streak
+			)
+		end)
+
+		it("shows - for a winrate that cannot be computed", function()
+			local strict = settings()
+			strict.winrateCountsDrawsAndLeaves = false
+			local form = Summary.FormData({ match("Arathi Basin", "draw", TODAY, 0) }, strict, dateFn)
+			assert.are.equal("Last 20: -", form.recent)
+		end)
+
+		it("lists the records of Logic/Records.lua with the record date", function()
+			local matches = fixture()
+			matches[1].duration = 1514
+			matches[2].duration = 300
+			matches[1].score = { honorableKills = 12, killingBlows = 4 }
+			local form = Summary.FormData(matches, settings(), dateFn)
+			local began = matches[1].startedAt
+			assert.are.same({
+				"Longest match: 25m 14s - Warsong Gulch, D" .. began,
+				"Shortest match: 5m 00s - Warsong Gulch, D" .. matches[2].startedAt,
+				"Most honor: 50 - Warsong Gulch, D" .. began,
+				"Most honorable kills: 12 - Warsong Gulch, D" .. began,
+				"Most killing blows: 4 - Warsong Gulch, D" .. began,
+			}, form.records)
+		end)
+
+		it("leaves the date out without a date function, and escapes a pipe", function()
+			local form = Summary.FormData({ match("A|cffB", "win", TODAY, 7) }, settings(), nil)
+			assert.are.same({ "Most honor: 7 - A||cffB" }, form.records)
+			assert.are.equal("A||cffB", form.strip[1].title)
+			assert.are.equal("-", form.strip[1].lines[2][2])
+		end)
+
+		it("follows the filter: Summary.Data reads the filtered matches", function()
+			local matches = fixture()
+			local data = Summary.Data(ctx(matches, { matches[2] }), DATE, nil, dateFn)
+			assert.are.same({ "loss" }, colors(data.form))
+			assert.are.equal("Last 20: 0%", data.form.recent)
+		end)
+
+		it("does not modify the matches", function()
+			local matches = fixture()
+			local before = helper.copy(matches)
+			Summary.FormData(matches, settings(), dateFn)
+			assert.are.same(before, matches)
+		end)
+	end)
+
+	describe("Form rows", function()
+		before_each(function()
+			start(nil)
+		end)
+
+		local function withRecords(count)
+			local matches = {}
+			for i = 1, count do
+				local m = match("Map " .. i, "win", TODAY + i, 10 + i)
+				m.duration = 600 + i
+				m.score = { honorableKills = i, killingBlows = i }
+				matches[i] = m
+			end
+			return matches
+		end
+
+		it("draws the strip, the streak line, then the records two per row", function()
+			local rows = Summary.Rows(Summary.Data(ctx(withRecords(2)), DATE))
+			local form = rows.form
+			assert.are.equal(6, #form)
+			assert.are.equal("strip", form[1].kind)
+			assert.are.equal("Form", form[1].label)
+			assert.are.equal(2, #form[1].squares)
+			assert.are.equal("Last 20: 100%", form[1].text)
+			assert.is_true(form[2].full)
+			assert.truthy(form[2].label:find("Current streak: 2 wins", 1, true))
+			assert.are.equal("Records", form[3].label)
+			assert.is_true(form[3].header)
+			assert.are.equal(2, #form[4].records)
+			assert.are.equal(2, #form[5].records)
+			assert.are.equal(1, #form[6].records)
+			assert.truthy(form[6].records[1]:find("^Most killing blows: 2"))
+		end)
+
+		it("leaves the Records header out when no record exists", function()
+			local m = match("Warsong Gulch", "left", TODAY, 0)
+			m.honorBefore, m.honorAfter = nil, nil
+			local rows = Summary.Rows(Summary.Data(ctx({ m }), DATE))
+			assert.are.equal(2, #rows.form)
+		end)
+
+		it("folds the maps to make room for the Form section", function()
+			local data = Summary.Data(ctx(withRecords(8)), DATE)
+			-- 6 top rows, a blank, the map header, a blank and 6 Form rows leave 2 map rows:
+			-- one map and the fold.
+			local rows = Summary.Rows(data, 17)
+			assert.are.equal(3, #rows.maps)
+			assert.are.equal("...and 7 more maps", rows.maps[3].label)
+			assert.are.equal(17, Summary.LineCount(rows))
+		end)
+
+		it("fits the tables and the Form section in the content frame under the filter bar", function()
+			local _, height = ns.Window.ContentSize()
+			height = height - ns.Window.FILTER_HEIGHT
+			local maxRows = math.floor(height / Summary.ROW_HEIGHT)
+			for _, count in ipairs({ 1, 4, 5, 12 }) do
+				local rows = Summary.Rows(Summary.Data(ctx(withRecords(count)), DATE), maxRows)
+				assert.is_true(Summary.LineCount(rows) * Summary.ROW_HEIGHT <= height)
+			end
+			-- The four maps of a full history are listed without folding.
+			local rows = Summary.Rows(Summary.Data(ctx(withRecords(4)), DATE), maxRows)
+			assert.are.equal(5, #rows.maps)
+			assert.is_nil(rows.maps[5].fold)
+			-- The strip and the records fit their width: squares and the text after them.
+			local stripEnd = Summary.LABEL_WIDTH + Summary.STRIP * (Summary.SQUARE + Summary.SQUARE_GAP)
+			local width = ns.Window.ContentSize()
+			assert.is_true(stripEnd < Summary.WIDTH and Summary.WIDTH <= width)
 		end)
 	end)
 
@@ -324,6 +534,86 @@ describe("Summary", function()
 			ns.Window.Show()
 			ns.Window.Select("summary")
 			assert.truthy(shown():find("Honor now: 16412", 1, true))
+			assert.are.same({}, game.errors)
+		end)
+
+		-- The hover areas of the Form section that are shown, in creation order.
+		local function areas()
+			local out = {}
+			for _, frame in ipairs(game.frames) do
+				if frame.scripts.OnEnter ~= nil and frame:IsVisible() then
+					out[#out + 1] = frame
+				end
+			end
+			return out
+		end
+
+		it("draws the Form section and shows a square's result on hover", function()
+			local tip = { lines = {} }
+			function tip.SetOwner(self, owner)
+				self.owner = owner
+			end
+			function tip.ClearLines(self)
+				self.lines = {}
+			end
+			function tip.AddLine(self, text)
+				self.lines[#self.lines + 1] = text
+			end
+			function tip.AddDoubleLine(self, left, right)
+				self.lines[#self.lines + 1] = left .. "=" .. right
+			end
+			function tip.Show(self)
+				self.shown = true
+			end
+			function tip.Hide(self)
+				self.shown = false
+			end
+			function tip.IsOwned(self, owner)
+				return self.owner == owner
+			end
+			game.setGlobal("GameTooltip", tip)
+			local matches = fixture()
+			matches[1].duration = 1514
+			start(store(matches))
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			local text = shown()
+			assert.truthy(text:find("Form", 1, true))
+			assert.truthy(text:find("Last 20: 40%", 1, true))
+			assert.truthy(text:find("Current streak: 2 wins", 1, true))
+			assert.truthy(text:find("Records", 1, true))
+			assert.truthy(text:find("Longest match: 25m 14s - Warsong Gulch", 1, true))
+
+			local hover = areas()
+			-- Five squares and two record areas (longest match and most honor; the shortest is
+			-- the same match).
+			assert.are.equal(8, #hover)
+			local r, g, b, a = ns.ColorRGBA("win")
+			assert.are.same({ r, g, b, a }, hover[5].texture.color)
+			hover[5].scripts.OnEnter(hover[5])
+			assert.is_true(tip.shown)
+			assert.are.equal("Warsong Gulch", tip.lines[1])
+			assert.are.equal("Result=Win", tip.lines[2])
+			hover[5].scripts.OnLeave(hover[5])
+			assert.is_false(tip.shown)
+			hover[#hover].scripts.OnEnter(hover[#hover])
+			assert.truthy(tip.lines[1]:find("^Most honor: 50 %- Warsong Gulch"))
+			game.setGlobal("GameTooltip", nil)
+			assert.are.same({}, game.errors)
+		end)
+
+		it("hides the squares and records left over after a filter", function()
+			local matches = fixture()
+			start(store(matches))
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			local before = #areas()
+			ns.Window.SetMatchFilter(function(list)
+				return { list[3] }
+			end)
+			-- One square and one record: the draw's honor (0) is the only record it holds.
+			assert.is_true(before > 2)
+			assert.are.equal(2, #areas())
 			assert.are.same({}, game.errors)
 		end)
 
