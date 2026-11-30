@@ -29,7 +29,7 @@ end
 -- The honor currency difference over a match: honorAfter - honorBefore, or nil when
 -- either side is not a number or the delta is negative (a reset or a spend between the
 -- two readings is not honor earned in the match); a non-table argument has no delta.
--- Only the fallback of Stats.MatchHonor (D11): a view never shows it on its own.
+-- The first choice of Stats.MatchHonor (D11): a view reads it through that rule.
 function Stats.HonorDelta(match)
 	if type(match) ~= "table" then
 		return nil
@@ -44,19 +44,25 @@ function Stats.HonorDelta(match)
 	return delta
 end
 
--- The honor a match earned, by the one rule every view uses (D11): the scoreboard's own
--- Honor value for the player's row (score.honorGained) when it is a number, otherwise the
--- currency difference of Stats.HonorDelta, the fallback for matches recorded before the
--- scoreboard honor was stored or without a scoreboard row. nil when neither is known.
+-- The honor a match earned, by the one rule every view uses (D11): the honor the game
+-- credited for it, the currency difference of Stats.HonorDelta, when it is known;
+-- otherwise the scoreboard's own Honor value for the player's row (score.honorGained)
+-- when it is a number, the fallback for a match without a usable currency reading. The
+-- scoreboard leaves out an end-of-match bonus, so it is never preferred over the
+-- currency. nil when neither is known.
 function Stats.MatchHonor(match)
 	if type(match) ~= "table" then
 		return nil
+	end
+	local delta = Stats.HonorDelta(match)
+	if delta ~= nil then
+		return delta
 	end
 	local score = match.score
 	if type(score) == "table" and isNumber(score.honorGained) then
 		return score.honorGained
 	end
-	return Stats.HonorDelta(match)
+	return nil
 end
 
 -- Summarizes a list of matches under settings (BGLedgerDB.settings).

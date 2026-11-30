@@ -18,8 +18,8 @@ describe("Projection", function()
 	-- Stands for nil in the overrides of match(): pairs never sees a nil value.
 	local NIL = {}
 
-	-- A match that ended at endedAt, lasted 600 s and earned honor (scoreboard value), with
-	-- overrides.
+	-- A match that ended at endedAt, lasted 600 s and earned honor (the currency difference,
+	-- with the same scoreboard value), with overrides. A nil honor leaves both unknown.
 	local function match(endedAt, honor, fields)
 		local m = {
 			map = "Warsong Gulch",
@@ -29,7 +29,7 @@ describe("Projection", function()
 			faction = "Horde",
 			result = "win",
 			honorBefore = 0,
-			honorAfter = 0,
+			honorAfter = honor,
 			score = { honorGained = honor },
 		}
 		for k, v in pairs(fields or {}) do
@@ -102,10 +102,18 @@ describe("Projection", function()
 			assert.are.equal(3, pace.basis.matches)
 		end)
 
-		it("falls back to the currency difference when the scoreboard honor is missing", function()
+		it("falls back to the scoreboard honor when the currency difference is missing", function()
 			local list = series(2, 60)
-			list[3] = match(NOW - 1, nil, { score = NIL, honorBefore = 1000, honorAfter = 1060 })
+			list[3] = match(NOW - 1, nil, { score = { honorGained = 60 } })
 			assert.are.equal(60, Projection.HonorPace(list).perMatch)
+		end)
+
+		it("prefers the currency difference over the scoreboard honor", function()
+			local list = series(3, 100)
+			for _, m in ipairs(list) do
+				m.score = { honorGained = 20 }
+			end
+			assert.are.equal(100, Projection.HonorPace(list).perMatch)
 		end)
 
 		it("computes the hourly pace only over matches with a known duration", function()

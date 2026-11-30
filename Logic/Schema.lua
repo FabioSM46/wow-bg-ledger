@@ -140,7 +140,7 @@ Schema.migrations = {
 	end,
 	-- 2 -> 3: a match record may carry score.honorGained (D11). Nothing is added to the
 	-- store: the scoreboard of an old match is gone, so no value is invented for it, and
-	-- Stats.MatchHonor falls back to its honorBefore/honorAfter. Every match, open match
+	-- Stats.MatchHonor reads its honorBefore/honorAfter. Every match, open match
 	-- and setting stays exactly as it was; only the version moves, so a build older than
 	-- this one reports the store as newer and leaves it untouched.
 	[3] = function() end,

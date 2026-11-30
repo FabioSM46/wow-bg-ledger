@@ -29,7 +29,7 @@
 --     map, instanceId, faction,
 --     startedAt, endedAt, duration,            -- seconds
 --     result, winnerRaw,                       -- Logic/Result.lua
---     honorBefore, honorAfter,                 -- the honor currency, a raw fallback (D11)
+--     honorBefore, honorAfter,                 -- the honor currency, read first (D11)
 --     score = { killingBlows, honorableKills, deaths, honorGained },
 --     reputationBefore = { [factionId] = <value on entering> },
 --     reputation = { [factionId] = <value after the end - value on entering> },

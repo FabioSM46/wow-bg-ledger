@@ -103,15 +103,31 @@ describe("Records", function()
 			assert.are.equal(left, Records.Compute({ left }).longest.match)
 		end)
 
-		it("reads the honor from the scoreboard first", function()
+		it("reads the honor from the currency difference first", function()
 			local scored = match({ score = { honorableKills = 1, killingBlows = 1, honorGained = 400 } })
-			local currency = match({ honorBefore = 0, honorAfter = 500, score = NIL })
-			local records = Records.Compute({ scored, match() })
-			assert.are.equal(scored, records.mostHonor.match)
-			assert.are.equal(400, records.mostHonor.value)
-			records = Records.Compute({ scored, currency })
+			local currency = match({ honorBefore = 0, honorAfter = 300, score = NIL })
+			local records = Records.Compute({ scored, currency })
 			assert.are.equal(currency, records.mostHonor.match)
-			assert.are.equal(500, records.mostHonor.value)
+			assert.are.equal(300, records.mostHonor.value)
+			local credited = match({
+				honorBefore = 0,
+				honorAfter = 480,
+				score = { honorableKills = 1, killingBlows = 1, honorGained = 400 },
+			})
+			records = Records.Compute({ credited, currency })
+			assert.are.equal(credited, records.mostHonor.match)
+			assert.are.equal(480, records.mostHonor.value)
+		end)
+
+		it("falls back to the scoreboard honor without a currency difference", function()
+			local noCurrency = match({
+				honorBefore = NIL,
+				honorAfter = NIL,
+				score = { honorableKills = 1, killingBlows = 1, honorGained = 400 },
+			})
+			local records = Records.Compute({ match(), noCurrency })
+			assert.are.equal(noCurrency, records.mostHonor.match)
+			assert.are.equal(400, records.mostHonor.value)
 		end)
 
 		it("falls back to the currency difference for the honor", function()
@@ -201,7 +217,9 @@ describe("Records", function()
 				duration = 1514,
 				startedAt = 300,
 				map = "Arathi Basin",
-				score = { honorableKills = 57, killingBlows = 9, honorGained = 812.5 },
+				honorBefore = 100,
+				honorAfter = 912.5,
+				score = { honorableKills = 57, killingBlows = 9, honorGained = 700 },
 			})
 			local lines = Records.Lines(Records.Compute({ long, short, hk }), formatDate)
 			assert.are.same({

@@ -76,20 +76,33 @@ nothing about matches. This follows D7 and the "No UI library" rule of `AGENTS.m
 
 ## D11 — Honor comes from the game
 
-Supersedes D6. The addon never computes an honor number the game already reports: the currency
-difference of D6 can disagree with the game, for example when a mark turn-in quest between two
-matches changes the currency.
+Supersedes D6. The addon never computes an honor number the game already reports. Amended by
+issue #89: per match, the honor the game credited (the currency difference) comes first and the
+scoreboard value is the fallback.
 
-- **Per match**, the honor is the scoreboard's own Honor value for the player's row, stored as
+- **Per match**, the honor is the honor the game credited for the match: the difference of the
+  honor currency, `honorAfter - honorBefore` (`Stats.HonorDelta`), read within the settle window
+  after the end of the match (`Tracker.HONOR_WINDOW`). The scoreboard column does not hold all
+  of it: on WoW Forever three Arathi Basin losses showed 391, 443 and 626 in the column while
+  the currency rose 471, 523 and 706, exactly 80 more each time, the extra arriving within the
+  settle window with no turn-in in between. The column leaves out an end-of-match bonus.
+- A mark turn-in no longer contaminates the difference: since issue #86 its `QUEST_COMPLETE`
+  stops the settle window, so a turn-in's honor is recorded with the turn-in, not with the
+  match. Known residue, accepted: a match recorded before #86 can still carry a turn-in's honor
+  in its currency difference. Raw facts are not rewritten, so that match keeps it.
+- **The fallback** is the scoreboard's own Honor value for the player's row, stored as
   `score.honorGained` (`C_PvP.GetScoreInfo(i).honorGained`, or the fifth return of
   `GetBattlefieldScore(i)` when only that reader exists, or when `C_PvP.GetScoreInfo` finds the
   row but reports no number for it and the `GetBattlefieldScore` row at the same index has the
   player's base name). A missing or non-numeric value stays `nil`, never `0`. Schema v3 records it; older matches keep no value, since their scoreboard is
   gone.
-- `honorBefore` and `honorAfter`, the currency before and after the match, stay recorded as raw
-  facts and are only the fallback: `Stats.MatchHonor` uses `score.honorGained` when it is a
-  number and the currency difference (`Stats.HonorDelta`) otherwise. Every view (History,
-  Summary, Charts, `/bgl`) shows `Stats.MatchHonor`, so they all agree.
+- `Stats.MatchHonor` uses the currency difference when it is known (both readings are numbers
+  and the difference is not negative) and `score.honorGained` when it is a number otherwise, for
+  a match without a usable currency reading (a currency missing on the client, a spend or a
+  reset between the two readings); `nil` when neither is known. Both raw values stay recorded,
+  so the change of order needed no migration: only the derived value changed. Every view
+  (History, Summary, Charts, `/bgl`, trends, records, projections) shows `Stats.MatchHonor`, so
+  they all agree.
 - **The total** shown as "Honor now" (`/bgl`, the Summary tab) is the game's currency value
   (1792, read by `Tracker.ReadHonor`), never a sum computed by the addon; `-` when the game
   reports none. The per-period "honor" sums are still sums of the per-match values.
@@ -99,8 +112,9 @@ matches changes the currency.
   a match recorded after D11 would then show less honor than the currency difference. Checked
   in game on WoW Forever and ruled out: for an Alterac Valley match with 25 honorable kills the
   column read 278 and the currency went from 10934 to 11212 (difference 278), so on this client
-  the column includes honorable-kill honor and both measures agree. The number shown stays the
-  game's own number.
+  the column includes honorable-kill honor and, on that match, both measures agreed. They do not
+  always agree: the Arathi Basin losses above credited 80 more than the column showed, which is
+  why the currency difference, the honor the game actually credited, comes first.
 
 ## D12 — Own minimap button, no LibDBIcon
 

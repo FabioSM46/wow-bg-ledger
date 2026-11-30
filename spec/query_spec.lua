@@ -207,7 +207,7 @@ describe("Query", function()
 			assert.are.same({ 1, 3, 2, 4 }, ids(Query.Sort(rows, "honor", true)))
 		end)
 
-		it("sorts by the scoreboard honor ahead of the currency delta", function()
+		it("sorts by the currency delta ahead of the scoreboard honor", function()
 			local rows = {
 				match({ id = 1, honorBefore = 100, honorAfter = 300 }),
 				match({
@@ -216,9 +216,13 @@ describe("Query", function()
 					honorAfter = 110,
 					score = { killingBlows = 0, honorableKills = 0, deaths = 0, honorGained = 400 },
 				}),
-				match({ id = 3, honorBefore = 100, honorAfter = 150 }),
+				match({
+					id = 3,
+					honorBefore = NIL,
+					score = { killingBlows = 0, honorableKills = 0, deaths = 0, honorGained = 150 },
+				}),
 			}
-			assert.are.same({ 2, 1, 3 }, ids(Query.Sort(rows, "honor", true)))
+			assert.are.same({ 1, 3, 2 }, ids(Query.Sort(rows, "honor", true)))
 		end)
 
 		local SCORE_COLUMNS = { kb = "killingBlows", hk = "honorableKills", deaths = "deaths" }
@@ -372,9 +376,11 @@ describe("Query", function()
 			assert.are.equal(Stats.MatchHonor, Query.MatchHonor)
 		end)
 
-		it("is the scoreboard honor, else honorAfter - honorBefore", function()
+		it("is honorAfter - honorBefore, else the scoreboard honor", function()
 			local scored = match({ honorBefore = 100, honorAfter = 150 })
 			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 120 }
+			assert.are.equal(50, Query.MatchHonor(scored))
+			scored.honorAfter = nil
 			assert.are.equal(120, Query.MatchHonor(scored))
 			assert.are.equal(50, Query.MatchHonor(match({ honorBefore = 100, honorAfter = 150 })))
 			assert.are.equal(0, Query.MatchHonor(match({ honorBefore = 100, honorAfter = 100 })))
