@@ -19,8 +19,8 @@ covers.
 - A **draw** has not been seen in game yet: the value the client reports for it is unverified,
   so a draw may be recorded with the wrong result.
 - A `/reload` **inside a battleground that has already ended** is unverified: the match may not
-  be told apart from a new one on the same map. A `/reload` or a rejoin during a match continues
-  the same entry.
+  be told apart from a new one on the same map. A `/reload` or a rejoin during a match is meant
+  to continue the same entry; that is not verified in game yet either.
 - Without an instance ID on WoW Forever, a match whose end the addon never saw (a crash or a
   disconnect right at the end) is continued by the next match on the same map.
 
