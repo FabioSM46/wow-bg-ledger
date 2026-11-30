@@ -163,7 +163,8 @@ local function legacyHonor()
 	return number(safe(GetHonorCurrency))
 end
 
--- The player's honor total, or nil when no source answers: never 0 for "unknown" (D6).
+-- The player's honor total as the game reports it, or nil when no source answers: never 0
+-- for "unknown" (D11). /bgl and the Summary tab show it as "Honor now".
 -- Tries C_CurrencyInfo with each ID of Debug.HONOR_CURRENCY_IDS (1792 first), then the
 -- legacy GetHonorCurrency. Once a source answers, only that source is read.
 function Tracker.ReadHonor()
@@ -188,7 +189,8 @@ function Tracker.ReadHonor()
 end
 
 -- Reads scoreboard row i through C_PvP.GetScoreInfo (modern clients): a table with name,
--- guid and the columns, or nil.
+-- guid and the columns, honorGained included (unverified on WoW Forever: a missing field
+-- stays nil), or nil.
 local function scoreInfoRow(i)
 	local pvp = C_PvP
 	if type(pvp) ~= "table" then
@@ -204,13 +206,21 @@ local function scoreInfoRow(i)
 		killingBlows = info.killingBlows,
 		honorableKills = info.honorableKills,
 		deaths = info.deaths,
+		honorGained = info.honorGained,
 	}
 end
 
--- Reads scoreboard row i through GetBattlefieldScore: name, then the three columns.
+-- Reads scoreboard row i through GetBattlefieldScore: name, the three columns, then the
+-- honor column (the fifth value, verified in game: (name, 11, 38, 5, 400, ...)).
 local function battlefieldScoreRow(i)
-	local name, killingBlows, honorableKills, deaths = safe(GetBattlefieldScore, i)
-	return { name = name, killingBlows = killingBlows, honorableKills = honorableKills, deaths = deaths }
+	local name, killingBlows, honorableKills, deaths, honorGained = safe(GetBattlefieldScore, i)
+	return {
+		name = name,
+		killingBlows = killingBlows,
+		honorableKills = honorableKills,
+		deaths = deaths,
+		honorGained = honorGained,
+	}
 end
 
 -- The scoreboard readers, tried in this order. available says whether the client has one.
@@ -232,14 +242,18 @@ local SCORE_SOURCES = {
 }
 
 -- The player's own scoreboard row. Returns score, source, method, index, rows, guid:
---   score   { killingBlows, honorableKills, deaths }, or nil when no reader finds a row
---           with three numbers (the match is then recorded without a scoreboard line)
+--   score   { killingBlows, honorableKills, deaths, honorGained }, or nil when no reader
+--           finds a row with three numbers (the match is then recorded without a
+--           scoreboard line); honorGained is nil when the reader reports no number for it
 --   source  the reader that found the row ("C_PvP.GetScoreInfo", "GetBattlefieldScore")
 --   method  how the row was recognised (Logic/Scoreboard.lua: "guid", "name", "baseName")
 --   index   the row number; rows the scoreboard size (nil when unreadable)
 --   guid    the GUID the found row carries, if any (for /bgl debug dump)
 -- Each reader is tried in turn: a reader that finds no row, or a row whose columns are
--- not three numbers, gives way to the next one.
+-- not three numbers, gives way to the next one. When C_PvP.GetScoreInfo finds the row but
+-- reports no number for honorGained (unverified on WoW Forever), the honor is read from
+-- the fifth GetBattlefieldScore value of the same row, accepted only when that row's base
+-- name is the player's (Scoreboard.HonorFromRow); otherwise it stays nil.
 function Tracker.FindOwnScore()
 	local rows = number(safe(GetNumBattlefieldScores))
 	local name, realm = ns.CurrentCharacter()
@@ -256,6 +270,13 @@ function Tracker.FindOwnScore()
 			local index, method = Scoreboard.FindOwn(list, me)
 			local score = index ~= nil and Scoreboard.Score(list[index]) or nil
 			if score ~= nil then
+				if
+					score.honorGained == nil
+					and source.read == scoreInfoRow
+					and type(GetBattlefieldScore) == "function"
+				then
+					score.honorGained = Scoreboard.HonorFromRow(battlefieldScoreRow(index), me)
+				end
 				return score, source.name, method, index, rows, list[index].guid
 			end
 		end

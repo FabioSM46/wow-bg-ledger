@@ -2,7 +2,8 @@
 --
 -- Pure layer: no WoW API, no frame, no global. The input is the output of
 -- Stats.ByMap(matches, settings), a dense array of { map, summary } with
--- summary = { games, wins, losses, draws, left, winrate, honor, marks }. The output is what
+-- summary = { games, wins, losses, draws, left, winrate, honor, marks }, honor being the sum
+-- of Stats.MatchHonor (D11). The output is what
 -- the chart toolkit draws (value, segments, Scale): it knows nothing about matches, and the
 -- tooltip text is produced here, so the numbers on hover are the numbers in the table
 -- (AGENTS.md: "A number shown anywhere is computed in layer 1 and has a spec").

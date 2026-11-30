@@ -39,6 +39,39 @@ describe("Stats", function()
 		return { marks = { win = 3, draw = 1, loss = 1, left = 0 }, winrateCountsDrawsAndLeaves = true }
 	end
 
+	describe("MatchHonor", function()
+		local function scored(honorGained, fields)
+			local m = match(fields)
+			m.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = honorGained }
+			return m
+		end
+
+		it("prefers the scoreboard honor over the currency delta", function()
+			assert.are.equal(400, Stats.MatchHonor(scored(400)))
+			assert.are.equal(0, Stats.MatchHonor(scored(0)))
+			assert.are.equal(400, Stats.MatchHonor(scored(400, { honorBefore = NIL, honorAfter = NIL })))
+		end)
+
+		it("falls back to the currency delta without a numeric scoreboard honor", function()
+			assert.are.equal(50, Stats.MatchHonor(match()))
+			assert.are.equal(50, Stats.MatchHonor(match({ score = NIL })))
+			assert.are.equal(50, Stats.MatchHonor(scored("400")))
+			assert.are.equal(50, Stats.MatchHonor(scored(0 / 0)))
+			assert.are.equal(50, Stats.MatchHonor(match({ score = "junk" })))
+		end)
+
+		it("is nil when neither is known", function()
+			assert.is_nil(Stats.MatchHonor(match({ honorAfter = NIL })))
+			assert.is_nil(Stats.MatchHonor(match({ honorBefore = 500, honorAfter = 100 })))
+			assert.is_nil(Stats.MatchHonor(nil))
+			assert.is_nil(Stats.MatchHonor("junk"))
+		end)
+
+		it("keeps HonorDelta as the plain currency rule", function()
+			assert.are.equal(50, Stats.HonorDelta(scored(400)))
+		end)
+	end)
+
 	describe("Summarize", function()
 		it("returns zero counts and no winrate for an empty list", function()
 			assert.are.same(
@@ -130,6 +163,13 @@ describe("Stats", function()
 				match({ honorBefore = 0, honorAfter = 25, result = "loss" }),
 			}
 			assert.are.equal(75, Stats.Summarize(matches, defaults()).honor)
+		end)
+
+		it("sums the scoreboard honor, the currency delta only where it is missing", function()
+			local recorded = match({ honorBefore = 100, honorAfter = 900 })
+			recorded.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 400 }
+			local matches = { recorded, match({ honorBefore = 0, honorAfter = 25, result = "loss" }) }
+			assert.are.equal(425, Stats.Summarize(matches, defaults()).honor)
 		end)
 
 		it("skips missing, non-numeric and negative honor", function()
@@ -230,6 +270,13 @@ describe("Stats", function()
 			assert.are.equal(40 + 50, rows[1].summary.honor)
 			assert.are.equal("Warsong Gulch", rows[2].map)
 			assert.is_nil(rows[2].summary.winrate)
+		end)
+
+		it("sums the scoreboard honor of each map", function()
+			local scored = match({ map = "Arathi Basin" })
+			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 400 }
+			local rows = Stats.ByMap({ scored, match({ map = "Arathi Basin" }) }, defaults())
+			assert.are.equal(450, rows[1].summary.honor)
 		end)
 
 		it("leaves out matches without a map name or a valid result", function()

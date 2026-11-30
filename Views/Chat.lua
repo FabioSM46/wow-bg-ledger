@@ -5,7 +5,7 @@
 -- layer 1"); it only formats them. Collect and FormatSummary take plain data and are
 -- tested with busted; only the slash handlers at the bottom read the game.
 --
---   /bgl        totals, one line per map, today / this week / all time
+--   /bgl        totals, one line per map, today / this week / all time, the honor now
 --   /bgl help   the list of commands
 --
 -- /bgl show is registered by Views/Window.lua.
@@ -73,6 +73,15 @@ local function record(summary, colors, withNeutral)
 	return table.concat(parts, " ")
 end
 
+-- "Honor now: N", the player's honor total as the game reports it (D11): never a sum the
+-- addon computed. "-" when the game reports none. Shared with Views/Summary.lua.
+function Chat.HonorNowLine(honor)
+	if type(honor) ~= "number" or honor ~= honor or honor == math.huge or honor == -math.huge then
+		return "Honor now: -"
+	end
+	return string.format("Honor now: %d", honor)
+end
+
 local function periodLine(label, summary)
 	return string.format(
 		"%s: %s, winrate %s, %d honor, %d marks",
@@ -90,12 +99,14 @@ end
 --   open       the match being recorded, or nil
 --   settings   BGLedgerDB.settings
 --   now        the current timestamp; dateTable = date("*t", now)
--- Returns { total, byMap, today, week, open }; today and week are nil when the period
--- bounds cannot be computed.
-function Chat.Collect(matches, open, settings, now, dateTable)
+--   honorNow   the honor total the game reports (Tracker.ReadHonor), or nil
+-- Returns { total, byMap, today, week, open, honorNow }; today and week are nil when the
+-- period bounds cannot be computed.
+function Chat.Collect(matches, open, settings, now, dateTable, honorNow)
 	local data = {
 		total = Stats.Summarize(matches, settings),
 		byMap = Stats.ByMap(matches, settings),
+		honorNow = honorNow,
 	}
 	local bounds = Stats.PeriodBounds(now, dateTable)
 	if bounds ~= nil then
@@ -163,6 +174,7 @@ function Chat.FormatSummary(data, colors)
 		lines[#lines + 1] = periodLine("This week", data.week)
 	end
 	lines[#lines + 1] = periodLine("All time", total)
+	lines[#lines + 1] = Chat.HonorNowLine(data.honorNow)
 	return lines
 end
 
@@ -209,7 +221,8 @@ local function summary()
 	local matches = char and type(char.matches) == "table" and char.matches or {}
 	local open = char and char.open or nil
 	local now = time()
-	printLines(Chat.FormatSummary(Chat.Collect(matches, open, db.settings, now, date("*t", now)), ns.Colors))
+	local honorNow = ns.Tracker and ns.Tracker.ReadHonor() or nil
+	printLines(Chat.FormatSummary(Chat.Collect(matches, open, db.settings, now, date("*t", now), honorNow), ns.Colors))
 end
 
 ns.Slash.Register("", summary)

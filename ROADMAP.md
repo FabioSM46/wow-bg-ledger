@@ -30,7 +30,8 @@ Goal: every battleground is recorded automatically, and `/bgl` prints a summary 
   - map, date and time, duration, faction, character (name + realm)
   - result: win, loss, draw, or left early (left before the match ended); win and loss are
     verified in game, draw and left early are not yet (see "Match detection" below)
-- [ ] Honor earned in the match: difference in the honor currency before and after
+- [ ] Honor earned in the match: the scoreboard's Honor value for your row, with the currency
+  difference before and after only as a fallback; your honor total is the game's own (D11)
 - [x] Marks earned, derived from the result: defaults win 3, draw 1, loss 1, left early 0, configurable
 - [ ] Find out how the client reports the end of a match and a draw (see "Match detection" below)
 - [ ] Rejoining the same battleground (after a disconnect, crash or `/reload`) continues the same entry instead of creating a new one
@@ -81,7 +82,9 @@ Alterac Valley matches:
   exists and returns a table with `name`, `guid`, `killingBlows`, `honorableKills` and `deaths`;
   the own row is found by `guid == UnitGUID("player")` (`Player-<server>-<hex>` on both sides,
   issue #39). `GetBattlefieldScore(i)` also exists, with name, killing blows, honorable kills and
-  deaths as its first four returns.
+  deaths as its first four returns and the honor column as its fifth (`(name, 11, 38, 5, 400, …)`).
+  Not verified yet: that `C_PvP.GetScoreInfo(i).honorGained` exists on 16001 and equals the
+  scoreboard's Honor column (issue #45).
 - `CreateLine` and `CreateTexture` exist on a plain `Frame`, so the line charts of v0.3 can use
   real lines.
 - Every event the addon registers exists on this client.

@@ -5,7 +5,7 @@
 -- Every number /bgl shows comes from here (AGENTS.md: "A number shown anywhere is
 -- computed in layer 1 and has a spec").
 --
--- Matches are the v1 records of Logic/Session.lua: map, instanceId, startedAt, endedAt,
+-- Matches are the records of Logic/Session.lua: map, instanceId, startedAt, endedAt,
 -- duration, faction, result, winnerRaw, honorBefore, honorAfter, score. They are read,
 -- never modified.
 local _, ns = ...
@@ -26,10 +26,10 @@ local function isNumber(value)
 	return type(value) == "number" and value == value
 end
 
--- The honor a match earned: honorAfter - honorBefore, or nil when either side is not a
--- number or the delta is negative (a reset or a spend between the two readings is not
--- honor earned in the match). Exposed so every view (and Logic/Query.lua) uses the same
--- rule instead of recomputing it; a non-table argument has no delta.
+-- The honor currency difference over a match: honorAfter - honorBefore, or nil when
+-- either side is not a number or the delta is negative (a reset or a spend between the
+-- two readings is not honor earned in the match); a non-table argument has no delta.
+-- Only the fallback of Stats.MatchHonor (D11): a view never shows it on its own.
 function Stats.HonorDelta(match)
 	if type(match) ~= "table" then
 		return nil
@@ -44,6 +44,21 @@ function Stats.HonorDelta(match)
 	return delta
 end
 
+-- The honor a match earned, by the one rule every view uses (D11): the scoreboard's own
+-- Honor value for the player's row (score.honorGained) when it is a number, otherwise the
+-- currency difference of Stats.HonorDelta, the fallback for matches recorded before the
+-- scoreboard honor was stored or without a scoreboard row. nil when neither is known.
+function Stats.MatchHonor(match)
+	if type(match) ~= "table" then
+		return nil
+	end
+	local score = match.score
+	if type(score) == "table" and isNumber(score.honorGained) then
+		return score.honorGained
+	end
+	return Stats.HonorDelta(match)
+end
+
 -- Summarizes a list of matches under settings (BGLedgerDB.settings).
 --
 -- Returns { games, wins, losses, draws, left, winrate, honor, marks }:
@@ -51,7 +66,7 @@ end
 --   winrate  a ratio in [0, 1] (D5): wins over every result, or over wins and losses
 --            only when settings.winrateCountsDrawsAndLeaves is false; nil when the
 --            denominator is zero
---   honor    the sum of the honor earned (see Stats.HonorDelta); 0 when none is known
+--   honor    the sum of the honor earned (see Stats.MatchHonor); 0 when none is known
 --   marks    the sum of Result.Marks(result, settings.marks)
 -- A missing or malformed settings table uses the defaults.
 function Stats.Summarize(matches, settings)
@@ -67,9 +82,9 @@ function Stats.Summarize(matches, settings)
 				summary.games = summary.games + 1
 				summary[counter] = summary[counter] + 1
 				summary.marks = summary.marks + Result.Marks(match.result, settings.marks)
-				local delta = Stats.HonorDelta(match)
-				if delta then
-					summary.honor = summary.honor + delta
+				local honor = Stats.MatchHonor(match)
+				if honor then
+					summary.honor = summary.honor + honor
 				end
 			end
 		end

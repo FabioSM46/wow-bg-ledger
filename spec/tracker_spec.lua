@@ -79,7 +79,7 @@ describe("match tracker", function()
 		end)
 		game.setGlobal("GetBattlefieldScore", function(i)
 			local row = bg.scores[i]
-			return row[1], row[2], row[3], row[4]
+			return row[1], row[2], row[3], row[4], row[5]
 		end)
 		game.setGlobal("C_CurrencyInfo", {
 			GetCurrencyInfo = function(id)
@@ -216,6 +216,121 @@ describe("match tracker", function()
 		assert.are.equal(650, match.honorAfter)
 		assert.are.same({ killingBlows = 4, honorableKills = 12, deaths = 2 }, match.score)
 		assert.is_nil(char().open)
+	end)
+
+	it("records the honor column of the own row from GetBattlefieldScore's fifth value", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Other", 1, 2, 3, 999 }, { "Tester", 11, 38, 5, 400 } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.same(
+			{ killingBlows = 11, honorableKills = 38, deaths = 5, honorGained = 400 },
+			char().matches[1].score
+		)
+	end)
+
+	it("records no scoreboard honor, never 0, when the reader reports none", function()
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = { { "Tester", 11, 38, 5, "400" } }
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.same({ killingBlows = 11, honorableKills = 38, deaths = 5 }, char().matches[1].score)
+		assert.is_nil(char().matches[1].score.honorGained)
+	end)
+
+	it("records the honorGained of the own row from C_PvP.GetScoreInfo", function()
+		game.setGlobal("GetBattlefieldScore", nil)
+		game.setGlobal("UnitGUID", function(unit)
+			return unit == "player" and "Player-1-0001" or nil
+		end)
+		game.setGlobal("C_PvP", {
+			GetScoreInfo = function(i)
+				local row = bg.scores[i]
+				return row
+					and {
+						name = row[1],
+						guid = row[5],
+						killingBlows = row[2],
+						honorableKills = row[3],
+						deaths = row[4],
+						honorGained = row[6],
+					}
+			end,
+		})
+		enterBattleground()
+		bg.winner = 0
+		bg.scores = {
+			{ "Someone", 9, 9, 9, "Player-2-0002", 999 },
+			{ "Tester", 3, 7, 1, "Player-1-0001", 285 },
+		}
+		game.fire("UPDATE_BATTLEFIELD_SCORE")
+		assert.are.same(
+			{ killingBlows = 3, honorableKills = 7, deaths = 1, honorGained = 285 },
+			char().matches[1].score
+		)
+		local score = ns.Tracker.FindOwnScore()
+		assert.are.equal(285, score.honorGained)
+	end)
+
+	describe("when C_PvP.GetScoreInfo reports no honorGained", function()
+		-- C_PvP rows by GUID, without honorGained; GetBattlefieldScore reads bg.scores.
+		local infos
+
+		before_each(function()
+			game.setGlobal("UnitGUID", function(unit)
+				return unit == "player" and "Player-1-0001" or nil
+			end)
+			infos = {
+				{ name = "Someone", guid = "Player-2-0002", killingBlows = 9, honorableKills = 9, deaths = 9 },
+				{ name = "Tester", guid = "Player-1-0001", killingBlows = 3, honorableKills = 7, deaths = 1 },
+			}
+			game.setGlobal("C_PvP", {
+				GetScoreInfo = function(i)
+					return infos[i]
+				end,
+			})
+			enterBattleground()
+			bg.winner = 0
+		end)
+
+		it("takes the fifth GetBattlefieldScore value of the same row", function()
+			bg.scores = { { "Someone", 9, 9, 9, 999 }, { "Tester-Realm", 3, 7, 1, 285 } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+			assert.are.same(
+				{ killingBlows = 3, honorableKills = 7, deaths = 1, honorGained = 285 },
+				char().matches[1].score
+			)
+		end)
+
+		it("prefers a numeric honorGained from C_PvP.GetScoreInfo", function()
+			infos[2].honorGained = 120
+			bg.scores = { { "Someone", 9, 9, 9, 999 }, { "Tester", 3, 7, 1, 285 } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+			assert.are.equal(120, char().matches[1].score.honorGained)
+		end)
+
+		it("refuses the honor of a row with another name at that index", function()
+			bg.scores = { { "Tester", 9, 9, 9, 999 }, { "Someone", 3, 7, 1, 285 } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+			assert.are.same({ killingBlows = 3, honorableKills = 7, deaths = 1 }, char().matches[1].score)
+		end)
+
+		it("keeps the honor nil, never 0, when neither reader gives a number", function()
+			bg.scores = { { "Someone", 9, 9, 9, 999 }, { "Tester", 3, 7, 1, "285" } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+			assert.are.same({ killingBlows = 3, honorableKills = 7, deaths = 1 }, char().matches[1].score)
+		end)
+
+		it("keeps the honor nil when GetBattlefieldScore is missing or raises", function()
+			for _, legacy in ipairs({ false, true }) do
+				game.setGlobal("GetBattlefieldScore", legacy and function()
+					error("boom")
+				end or nil)
+				bg.scores = { {}, {} }
+				local score = ns.Tracker.FindOwnScore()
+				assert.are.same({ killingBlows = 3, honorableKills = 7, deaths = 1 }, score)
+			end
+		end)
 	end)
 
 	it("records a full match when GetRealmName returns an empty string (WoW Forever)", function()

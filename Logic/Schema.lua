@@ -14,7 +14,7 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 2
+Schema.VERSION = 3
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
 Schema.VALID_TABS = { "history", "summary", "charts" }
@@ -26,9 +26,9 @@ end
 
 -- One account-wide store, matches kept per character (D9).
 --
--- v2:
+-- v3:
 --   {
---     schemaVersion = 2,
+--     schemaVersion = 3,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
@@ -38,7 +38,11 @@ end
 --     chars = { ["Name-Realm"] = { matches = {}, open = nil } },
 --   }
 --
--- v1: the same without settings.window.
+-- A match record (Logic/Session.lua) may carry score.honorGained, the scoreboard's own
+-- Honor value for the player's row (D11).
+--
+-- v2: the same store; its match records have no score.honorGained.
+-- v1: the same as v2 without settings.window.
 --
 -- Returns a new table on every call: the marks are copied, never Result.DEFAULT_MARKS itself.
 function Schema.Defaults()
@@ -93,6 +97,12 @@ Schema.migrations = {
 	[2] = function(db)
 		fillMissing(db, { settings = { window = windowDefaults() } })
 	end,
+	-- 2 -> 3: a match record may carry score.honorGained (D11). Nothing is added to the
+	-- store: the scoreboard of an old match is gone, so no value is invented for it, and
+	-- Stats.MatchHonor falls back to its honorBefore/honorAfter. Every match, open match
+	-- and setting stays exactly as it was; only the version moves, so a build older than
+	-- this one reports the store as newer and leaves it untouched.
+	[3] = function() end,
 }
 
 -- Brings a saved store up to Schema.VERSION.
