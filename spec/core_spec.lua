@@ -47,6 +47,23 @@ describe("Core and Slash", function()
 			assert.is_true(ran)
 		end)
 
+		it("reports a raising handler and still runs the handlers after it", function()
+			local calls = {}
+			ns.On("PLAYER_LOGIN", function()
+				calls[#calls + 1] = "first"
+				error("debug path broke")
+			end)
+			ns.On("PLAYER_LOGIN", function(event, a)
+				calls[#calls + 1] = { "second", event, a }
+			end)
+			assert.has_no.errors(function()
+				game.fire("PLAYER_LOGIN", 7)
+			end)
+			assert.are.same({ "first", { "second", "PLAYER_LOGIN", 7 } }, calls)
+			assert.are.equal(1, #game.errors)
+			assert.truthy(tostring(game.errors[1]):find("debug path broke", 1, true))
+		end)
+
 		it("ignores events with no handler", function()
 			assert.has_no.errors(function()
 				game.frames[1].scripts.OnEvent(game.frames[1], "UNKNOWN_EVENT")
