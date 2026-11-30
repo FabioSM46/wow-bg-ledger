@@ -11,7 +11,8 @@
 --                 and Account.AllTurnIns), under a line naming how many characters it covers
 --   /bgl help     the list of commands
 --
--- /bgl show is registered by Views/Window.lua, /bgl goal by Game/Goals.lua.
+-- /bgl show is registered by Views/Window.lua, /bgl export by Views/ExportDialog.lua, /bgl goal
+-- by Game/Goals.lua.
 local _, ns = ...
 
 local Chat = {}
@@ -33,6 +34,7 @@ local HELP = {
 	"/bgl: a summary of your battlegrounds on this character",
 	"/bgl account: the same summary for every character of the account",
 	"/bgl show: open or close the window (/bgl show reset: back to the middle of the screen)",
+	"/bgl export: copy the matches the window shows as CSV (/bgl export json: as JSON)",
 	"/bgl minimap: hide or show the minimap button",
 	"/bgl goal: your honor and reputation goals",
 	"/bgl goal honor <amount>: the honor target (at most the game's maximum)",

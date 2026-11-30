@@ -662,5 +662,59 @@ describe("Window", function()
 			assert.are.equal("Warsong Gulch", history.ctx.open.map)
 			assert.are.equal(3, #history.ctx.matches)
 		end)
+
+		it("names the character of every turn-in of the scope shown", function()
+			local db = twoCharacters()
+			local mine, theirs = { at = 100 }, { at = 200 }
+			db.schemaVersion = 7
+			db.chars[KEY].turnins = { mine }
+			db.chars["Other-Realm"].turnins = { theirs }
+			start(db)
+			local history = spyTab("history")
+			Window.Show()
+			assert.are.same({ mine }, history.ctx.turnins)
+			assert.are.equal(KEY, history.ctx.turninKeyOf[mine])
+			assert.is_nil(history.ctx.turninKeyOf[theirs])
+			Window.SetScope("account")
+			assert.are.equal(2, #history.ctx.turnins)
+			assert.are.equal(KEY, history.ctx.turninKeyOf[mine])
+			assert.are.equal("Other-Realm", history.ctx.turninKeyOf[theirs])
+		end)
+	end)
+
+	describe("refresh listeners", function()
+		it("has no frames before the first open", function()
+			start(store({}))
+			assert.is_nil(Window.Frames())
+			Window.Show()
+			local frame, content = Window.Frames()
+			assert.are.equal(root(), frame)
+			assert.are.equal(frame, content.parent)
+		end)
+
+		it("runs every listener after the tabs, and reports one that raises", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			local order = {}
+			Window.RegisterTab("history", nil, function()
+				order[#order + 1] = "tab"
+			end)
+			local seen
+			Window.OnRefresh(function()
+				error("listener bug")
+			end)
+			Window.OnRefresh(function(ctx)
+				order[#order + 1] = "listener"
+				seen = ctx
+			end)
+			Window.OnRefresh("not a function")
+			Window.Select("history")
+			Window.Show()
+			assert.are.same({ "tab", "listener" }, order)
+			assert.are.equal(1, #seen.filtered)
+			assert.are.equal(1, #game.errors)
+			Window.Hide()
+			ns.Notify("matchesChanged")
+			assert.are.equal(2, #order)
+		end)
 	end)
 end)

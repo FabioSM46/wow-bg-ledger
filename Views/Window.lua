@@ -47,6 +47,12 @@
 --                                default, or "account"); every tab follows it
 --   Window.ResetPosition()       back to the middle of the screen (also "/bgl show reset")
 --   Window.ContentSize()         width, height of a tab's content frame
+--   Window.Frames()              the root frame and the content frame, nil until the window
+--                                first opens (for the export dialog, which lays itself over
+--                                the content)
+--   Window.OnRefresh(fn)         fn(ctx) runs at the end of every refresh, after the tabs
+--                                (the export dialog follows the scope, filters and data this
+--                                way); an error in fn is reported and does not stop the window
 --   Window.FontString(parent, template)  a font string, guarded against a missing font template
 --   Window.PaintTexture(texture, colorKey)  colours a texture from ns.Colors
 --   Window.PaintText(fontString, colorKey)  colours a font string from ns.Colors
@@ -57,6 +63,7 @@
 --   ctx.now        time()                               ctx.width, ctx.height  ContentSize()
 --   ctx.scope      Window.Scope()                       ctx.keyOf     { [match] = "Name-Realm" }
 --   ctx.turnins    the mark turn-ins of the scope shown (Account.ScopeTurnIns, a new list)
+--   ctx.turninKeyOf  { [turnin] = "Name-Realm" }: the character of every turn-in in ctx.turnins
 --
 -- ctx.keyOf (Account.Scope) names the character of every match in ctx.matches; it holds
 -- after the matches are filtered or sorted, since those keep the same tables.
@@ -107,6 +114,7 @@ local filterBar -- { build, refresh, frame, built }
 local matchFilter
 local ui -- the frames, nil until the window first opens
 local selected
+local refreshListeners = {}
 local scope = Account.SCOPES[1] -- in memory only: "character" again after a /reload
 
 local function knownScope(value)
@@ -298,13 +306,24 @@ local function scoped()
 	return matches, keyOf
 end
 
--- The turn-ins of the scope shown, as scoped() picks the matches.
+-- The turn-ins of the scope shown, as scoped() picks the matches. Returns turnins, keyOf:
+-- the account's keys come from Account.AllTurnIns; every turn-in of the character scope
+-- belongs to the current character.
 local function scopedTurnIns()
 	local db = usableDb()
 	if db == nil then
-		return {}
+		return {}, {}
 	end
-	return Account.ScopeTurnIns(db, scope, ns.CurrentCharKey())
+	if scope == "account" then
+		local turnins, _, keyOf = Account.AllTurnIns(db)
+		return turnins, keyOf
+	end
+	local key = ns.CurrentCharKey()
+	local turnins, keyOf = Account.ScopeTurnIns(db, scope, key), {}
+	for _, turnin in ipairs(turnins) do
+		keyOf[turnin] = key
+	end
+	return turnins, keyOf
 end
 
 function Window.GetMatches()
@@ -396,6 +415,19 @@ end
 function Window.SetMatchFilter(fn)
 	matchFilter = fn
 	Window.Refresh()
+end
+
+function Window.OnRefresh(fn)
+	if type(fn) == "function" then
+		refreshListeners[#refreshListeners + 1] = fn
+	end
+end
+
+function Window.Frames()
+	if ui == nil then
+		return nil, nil
+	end
+	return ui.frame, ui.content
 end
 
 -- Building the frame ----------------------------------------------------------------------
@@ -637,6 +669,7 @@ local function context()
 	local char = currentChar()
 	local width, height = Window.ContentSize()
 	local matches, keyOf = scoped()
+	local turnins, turninKeyOf = scopedTurnIns()
 	local now
 	if type(time) == "function" then
 		now = time()
@@ -650,7 +683,8 @@ local function context()
 		height = height,
 		scope = scope,
 		keyOf = keyOf,
-		turnins = scopedTurnIns(),
+		turnins = turnins,
+		turninKeyOf = turninKeyOf,
 	}
 end
 
@@ -710,6 +744,13 @@ local function render()
 		local frame = tabFrame(key)
 		frame:Show()
 		run(tabs[key], frame, ctx)
+	end
+
+	for _, fn in ipairs(refreshListeners) do
+		local ok, err = pcall(fn, ctx)
+		if not ok then
+			report(err)
+		end
 	end
 end
 
