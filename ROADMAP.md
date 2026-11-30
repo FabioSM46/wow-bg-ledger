@@ -141,8 +141,10 @@ WoW has no built-in chart widget, so the addon draws its own:
   A finished battleground is told from a new one on the same map by the winner alone (issue
   #43), and a new entry also needs an active queue slot. Back-to-back Alterac Valley matches
   95 s apart are now both recorded (checked in game); the `/reload` case is still unchecked.
-- Without an instance ID, how often does map-only rejoin detection attach an entry to the wrong
-  match (for example two Alterac Valley matches in a row)?
+- Without an instance ID, an open match whose end the addon never saw (for example a crash or
+  disconnect right at the end) is continued by the next match on the same map, which then
+  overwrites it. How often does that happen in practice? (Back-to-back matches whose end was
+  seen are recorded separately, checked 95 s apart.)
 
 Answered in game (see "Verified in game" above): there is no usable instance ID in
 `GetBattlefieldStatus`, honor is currency 1792, `CreateLine` is supported, `0` = Horde, and the

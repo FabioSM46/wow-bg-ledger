@@ -93,12 +93,11 @@ matches changes the currency.
 - **The total** shown as "Honor now" (`/bgl`, the Summary tab) is the game's currency value
   (1792, read by `Tracker.ReadHonor`), never a sum computed by the addon; `-` when the game
   reports none. The per-period "honor" sums are still sums of the per-match values.
-- **This can change what a match's honor means.** The scoreboard column is what the game
-  credits to the match; it is not guaranteed to equal the currency difference. On some clients
-  it counts only the battleground's bonus honor (result and objectives) and leaves out the honor
-  from honorable kills, which the currency difference includes. If so, a match recorded after
-  D11 shows less honor than the currency difference for the same match would have shown. This
-  is intentional: the number shown is the game's own number. Checked in game on WoW Forever: for
-  an Alterac Valley match with 25 honorable kills the column read 278 and the currency went from
-  10934 to 11212, a difference of 278, so on this client the column includes honorable-kill
-  honor and both measures agree.
+- **What a match's honor means.** The scoreboard column is what the game credits to the match.
+  One possibility was that a client's column counts only the battleground's bonus honor (result
+  and objectives) and leaves out honorable-kill honor, which the currency difference includes;
+  a match recorded after D11 would then show less honor than the currency difference. Checked
+  in game on WoW Forever and ruled out: for an Alterac Valley match with 25 honorable kills the
+  column read 278 and the currency went from 10934 to 11212 (difference 278), so on this client
+  the column includes honorable-kill honor and both measures agree. The number shown stays the
+  game's own number.
