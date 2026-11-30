@@ -84,8 +84,10 @@ describe("Account", function()
 
 	describe("AllMatches", function()
 		it("is empty without characters", function()
-			for _, db in ipairs({ ns.Schema.Defaults(), {}, { chars = "junk" }, nil, "junk", 42 }) do
-				local matches, keys, keyOf = Account.AllMatches(db)
+			-- A numeric loop, not ipairs: ipairs would stop at the nil and skip what follows.
+			local inputs = { ns.Schema.Defaults(), {}, { chars = "junk" }, nil, "junk", 42 }
+			for i = 1, 6 do
+				local matches, keys, keyOf = Account.AllMatches(inputs[i])
 				assert.are.same({}, matches)
 				assert.are.same({}, keys)
 				assert.are.same({}, keyOf)
