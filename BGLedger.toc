@@ -26,6 +26,7 @@ Logic\Session.lua
 Logic\MinimapPosition.lua
 Logic\Schema.lua
 Logic\Account.lua
+Logic\Export.lua
 Game\Slash.lua
 Game\Debug.lua
 Game\Tracker.lua
