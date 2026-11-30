@@ -1,7 +1,7 @@
 -- Views/Window.lua — the /bgl show window: a movable frame with a title, a close button,
 -- one button per tab, an optional filter bar under the tabs and one content frame per tab.
 --
--- Views layer: it reads ns.db (the current character's matches and the window settings)
+-- Views layer: it reads ns.db (the matches of the scope shown and the window settings)
 -- and shows what the tab files draw. It computes no number. It owns the states every tab
 -- shares (unusable saved data, no match yet, no match for the filters, a match in
 -- progress), so a tab file only draws its own data.
@@ -35,10 +35,14 @@
 --       filtering); nil removes the filter. Window.filter is free for the filter file to
 --       keep its state in.
 --
---   Window.GetMatches()          the current character's matches (a list, may be empty)
+--   Window.GetMatches()          the matches of the scope shown (a new list, may be empty):
+--                                the current character's, or the whole account's
 --   Window.GetFilteredMatches()  the same through the match filter (all of them without one)
 --   Window.Refresh()             re-renders the shown tab; does nothing while the window is closed
 --   Window.Show() / Hide() / Toggle() / IsShown() / Select(key) / Selected()
+--   Window.Scope() / SetScope(scope) / CycleScope()
+--                                the scope shown, one of Account.SCOPES ("character", the
+--                                default, or "account"); every tab follows it
 --   Window.ResetPosition()       back to the middle of the screen (also "/bgl show reset")
 --   Window.ContentSize()         width, height of a tab's content frame
 --   Window.FontString(parent, template)  a font string, guarded against a missing font template
@@ -46,17 +50,27 @@
 --   Window.PaintText(fontString, colorKey)  colours a font string from ns.Colors
 --
 -- ctx, the table build and refresh receive (fresh on every refresh, read-only):
---   ctx.matches    the current character's matches      ctx.filtered  GetFilteredMatches()
+--   ctx.matches    GetMatches()                         ctx.filtered  GetFilteredMatches()
 --   ctx.open       the match being recorded, or nil     ctx.settings  BGLedgerDB.settings
 --   ctx.now        time()                               ctx.width, ctx.height  ContentSize()
+--   ctx.scope      Window.Scope()                       ctx.keyOf     { [match] = "Name-Realm" }
 --
--- The window refreshes on open, on tab change and on ns.Notify("matchesChanged").
+-- ctx.keyOf (Account.Scope) names the character of every match in ctx.matches; it holds
+-- after the matches are filtered or sorted, since those keep the same tables.
+--
+-- The scope is kept in memory only (issue #73): it goes back to "character" on /reload, so
+-- the stored shape does not change. A cycle button in the title bar switches it, and the
+-- title says which scope is shown.
+--
+-- The window refreshes on open, on tab change, on a scope change and on
+-- ns.Notify("matchesChanged").
 local _, ns = ...
 
 local Window = {}
 ns.Window = Window
 
 local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Views/Window.lua")
+local Account = assert(ns.Account, "Logic/Account.lua must be loaded before Views/Window.lua")
 assert(ns.Colors, "Views/Colors.lua must be loaded before Views/Window.lua")
 assert(ns.Slash, "Game/Slash.lua must be loaded before Views/Window.lua")
 
@@ -70,6 +84,10 @@ Window.TAB_HEIGHT = 22
 Window.TAB_WIDTH = 90
 Window.FILTER_HEIGHT = 24
 Window.PADDING = 8
+Window.SCOPE_WIDTH = 80
+
+Window.SCOPES = Account.SCOPES
+Window.SCOPE_LABELS = { character = "Character", account = "Account" }
 
 Window.TITLE = "BG Ledger"
 Window.EMPTY = "Play a battleground: it will be recorded automatically."
@@ -86,6 +104,16 @@ local filterBar -- { build, refresh, frame, built }
 local matchFilter
 local ui -- the frames, nil until the window first opens
 local selected
+local scope = Account.SCOPES[1] -- in memory only: "character" again after a /reload
+
+local function knownScope(value)
+	for _, known in ipairs(Account.SCOPES) do
+		if known == value then
+			return true
+		end
+	end
+	return false
+end
 
 local function knownTab(key)
 	for _, tab in ipairs(Window.TABS) do
@@ -145,6 +173,41 @@ function Window.Message(state, dbError)
 	return nil
 end
 
+-- The scope after value in the cycle (Account.SCOPES order, wrapping around); an unknown
+-- value cycles to the first scope.
+function Window.NextScope(value)
+	for index, known in ipairs(Account.SCOPES) do
+		if known == value then
+			return Account.SCOPES[index % #Account.SCOPES + 1]
+		end
+	end
+	return Account.SCOPES[1]
+end
+
+-- The window title for a scope: "BG Ledger: Character", or "BG Ledger: Account — N
+-- characters" with the count of characters in the store (Account.Characters).
+function Window.TitleText(value, characterCount)
+	if value ~= "account" then
+		return Window.TITLE .. ": " .. Window.SCOPE_LABELS.character
+	end
+	local count = type(characterCount) == "number" and characterCount == characterCount and characterCount or 0
+	return string.format(
+		"%s: %s — %d character%s",
+		Window.TITLE,
+		Window.SCOPE_LABELS.account,
+		count,
+		count == 1 and "" or "s"
+	)
+end
+
+-- The tooltip of the scope button: what it shows now and what a click shows.
+function Window.ScopeHint(value)
+	if value == "account" then
+		return "Showing every character of the account. Click to show this character only."
+	end
+	return "Showing this character only. Click to show every character of the account."
+end
+
 function Window.ContentSize()
 	local width = Window.WIDTH - 2 * Window.PADDING
 	local height = Window.HEIGHT - Window.TITLE_HEIGHT - Window.TAB_HEIGHT - 3 * Window.PADDING
@@ -195,14 +258,22 @@ end
 
 -- Data ---------------------------------------------------------------------------------
 
--- Nil while the saved data is unusable, like settings(): the window then shows only the
--- reason, and a tab file asking for matches gets none.
-local function currentChar()
+-- The store, or nil while the saved data is unusable, like settings(): the window then
+-- shows only the reason, and a tab file asking for matches gets none.
+local function usableDb()
 	if ns.dbError ~= nil then
 		return nil
 	end
 	local db = ns.db
 	if type(db) ~= "table" or type(db.chars) ~= "table" then
+		return nil
+	end
+	return db
+end
+
+local function currentChar()
+	local db = usableDb()
+	if db == nil then
 		return nil
 	end
 	local key = ns.CurrentCharKey()
@@ -213,12 +284,29 @@ local function currentChar()
 	return char
 end
 
-function Window.GetMatches()
-	local char = currentChar()
-	if char ~= nil and type(char.matches) == "table" then
-		return char.matches
+-- The single place that picks the matches every tab reads: Account.Scope for the scope
+-- shown. Returns matches, keyOf.
+local function scoped()
+	local db = usableDb()
+	if db == nil then
+		return {}, {}
 	end
-	return {}
+	local matches, _, keyOf = Account.Scope(db, scope, ns.CurrentCharKey())
+	return matches, keyOf
+end
+
+function Window.GetMatches()
+	local matches = scoped()
+	return matches
+end
+
+-- The number of characters in the store, for the account title.
+local function characterCount()
+	local db = usableDb()
+	if db == nil then
+		return 0
+	end
+	return #Account.Characters(db)
 end
 
 local function filtered(matches)
@@ -327,6 +415,55 @@ local function restorePosition()
 	end
 end
 
+local function scopeTooltip()
+	if type(GameTooltip) == "table" and type(GameTooltip.SetOwner) == "function" then
+		return GameTooltip
+	end
+	return nil
+end
+
+local function showScopeHint(button)
+	local tip = scopeTooltip()
+	if tip == nil then
+		return
+	end
+	tip:SetOwner(button, "ANCHOR_BOTTOM")
+	tip:ClearLines()
+	local r, g, b = ns.ColorRGBA("text")
+	tip:AddLine(Window.ScopeHint(scope), r, g, b, true)
+	tip:Show()
+end
+
+-- The scope switch: one small cycle button in the title bar, labelled with the scope shown.
+local function scopeButton(frame)
+	local button = CreateFrame("Button", nil, frame)
+	button:SetSize(Window.SCOPE_WIDTH, Window.TITLE_HEIGHT - 4)
+	button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -(Window.TITLE_HEIGHT + Window.PADDING), -(Window.PADDING - 4))
+	fill(button, "BACKGROUND", "tabActive")
+	fill(button, "HIGHLIGHT", "highlight")
+	button.label = Window.FontString(button)
+	button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
+	Window.PaintText(button.label, "text")
+	button:SetScript("OnClick", function(self)
+		Window.CycleScope()
+		if self.hovered then
+			showScopeHint(self)
+		end
+	end)
+	button:SetScript("OnEnter", function(self)
+		self.hovered = true
+		showScopeHint(self)
+	end)
+	button:SetScript("OnLeave", function(self)
+		self.hovered = false
+		local tip = scopeTooltip()
+		if tip ~= nil then
+			tip:Hide()
+		end
+	end)
+	return button
+end
+
 local function closeButton(frame)
 	local ok, button = pcall(CreateFrame, "Button", nil, frame, "UIPanelCloseButton")
 	if ok and button ~= nil then
@@ -391,8 +528,16 @@ local function build()
 	ui.title:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PADDING, -Window.PADDING)
 	ui.title:SetText(Window.TITLE)
 
+	ui.scope = scopeButton(frame)
+
 	ui.status = Window.FontString(frame)
-	ui.status:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -(Window.TITLE_HEIGHT + Window.PADDING), -Window.PADDING)
+	ui.status:SetPoint(
+		"TOPRIGHT",
+		frame,
+		"TOPRIGHT",
+		-(Window.TITLE_HEIGHT + Window.SCOPE_WIDTH + 2 * Window.PADDING),
+		-Window.PADDING
+	)
 	Window.PaintText(ui.status, "muted")
 
 	ui.close = closeButton(frame)
@@ -432,6 +577,12 @@ local function currentTab()
 end
 
 local function updateButtons(state)
+	if state == "error" then
+		ui.scope:Hide()
+	else
+		ui.scope:Show()
+	end
+	ui.scope.label:SetText(Window.SCOPE_LABELS[scope] or scope)
 	for key, button in pairs(ui.buttons) do
 		if state == "error" then
 			button:Hide()
@@ -473,7 +624,7 @@ end
 local function context()
 	local char = currentChar()
 	local width, height = Window.ContentSize()
-	local matches = Window.GetMatches()
+	local matches, keyOf = scoped()
 	local now
 	if type(time) == "function" then
 		now = time()
@@ -485,6 +636,8 @@ local function context()
 		now = now,
 		width = width,
 		height = height,
+		scope = scope,
+		keyOf = keyOf,
 	}
 end
 
@@ -496,6 +649,7 @@ local refreshing, pending = false, false
 
 local function render()
 	local ctx = context()
+	ui.title:SetText(Window.TitleText(scope, characterCount()))
 	ui.status:SetText(Window.StatusText(ctx.open) or "")
 
 	local state = Window.State(ns.dbError, #ctx.matches, 1)
@@ -613,6 +767,27 @@ end
 
 function Window.Selected()
 	return currentTab()
+end
+
+function Window.Scope()
+	return scope
+end
+
+-- Shows a scope (one of Account.SCOPES) in every tab. In memory only: not saved, so a
+-- /reload goes back to "character". Returns false for an unknown scope.
+function Window.SetScope(value)
+	if not knownScope(value) then
+		return false
+	end
+	scope = value
+	Window.Refresh()
+	return true
+end
+
+-- Switches to the next scope, as the title-bar button does. Returns the new scope.
+function Window.CycleScope()
+	Window.SetScope(Window.NextScope(scope))
+	return scope
 end
 
 -- Puts the window back in the middle of the screen and saves that position: the way back

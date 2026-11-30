@@ -5,8 +5,10 @@
 -- layer 1"); it only formats them. Collect and FormatSummary take plain data and are
 -- tested with busted; only the slash handlers at the bottom read the game.
 --
---   /bgl        totals, one line per map, today / this week / all time, the honor now
---   /bgl help   the list of commands
+--   /bgl          totals, one line per map, today / this week / all time, the honor now
+--   /bgl account  the same summary over every character of the account (Account.AllMatches),
+--                 under a line naming how many characters it covers
+--   /bgl help     the list of commands
 --
 -- /bgl show is registered by Views/Window.lua.
 local _, ns = ...
@@ -15,6 +17,7 @@ local Chat = {}
 ns.Chat = Chat
 
 local Stats = assert(ns.Stats, "Logic/Stats.lua must be loaded before Views/Chat.lua")
+local Account = assert(ns.Account, "Logic/Account.lua must be loaded before Views/Chat.lua")
 
 -- The colours come from ns.Colors (Views/Colors.lua); this file writes no colour literal.
 assert(ns.Colors, "Views/Colors.lua must be loaded before Views/Chat.lua")
@@ -25,7 +28,8 @@ Chat.MAX_MAPS = 5
 Chat.EMPTY = "Play a battleground: it will be recorded automatically."
 
 local HELP = {
-	"/bgl: a summary of your battlegrounds",
+	"/bgl: a summary of your battlegrounds on this character",
+	"/bgl account: the same summary for every character of the account",
 	"/bgl show: open or close the window (/bgl show reset: back to the middle of the screen)",
 	"/bgl minimap: hide or show the minimap button",
 	"/bgl debug: toggle the log of battleground events",
@@ -179,6 +183,12 @@ function Chat.FormatSummary(data, colors)
 	return lines
 end
 
+-- The first line of /bgl account: "Account: N characters", N from Account.Characters.
+function Chat.AccountHeader(characterCount)
+	local count = type(characterCount) == "number" and characterCount == characterCount and characterCount or 0
+	return string.format("Account: %d character%s", count, count == 1 and "" or "s")
+end
+
 function Chat.HelpLines()
 	local lines = {}
 	for i, line in ipairs(HELP) do
@@ -226,7 +236,27 @@ local function summary()
 	printLines(Chat.FormatSummary(Chat.Collect(matches, open, db.settings, now, date("*t", now), honorNow), ns.Colors))
 end
 
+-- /bgl account: every character's matches. The match being recorded is the current
+-- character's, as in /bgl.
+local function accountSummary()
+	local db = ns.db
+	if type(db) ~= "table" then
+		ns.Print("the saved data is not loaded yet.")
+		return
+	end
+	local matches = Account.AllMatches(db)
+	local char = currentChar(db)
+	local open = char and char.open or nil
+	local now = time()
+	local honorNow = ns.Tracker and ns.Tracker.ReadHonor() or nil
+	local lines =
+		Chat.FormatSummary(Chat.Collect(matches, open, db.settings, now, date("*t", now), honorNow), ns.Colors)
+	table.insert(lines, 1, Chat.AccountHeader(#Account.Characters(db)))
+	printLines(lines)
+end
+
 ns.Slash.Register("", summary)
+ns.Slash.Register("account", accountSummary)
 -- Exempt from the unusable-saved-data check: the list reads nothing.
 ns.Slash.Register("help", function()
 	printLines(Chat.HelpLines())

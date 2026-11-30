@@ -12,6 +12,7 @@ describe("Summary", function()
 		"Logic/Query.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
+		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
@@ -541,7 +542,9 @@ describe("Summary", function()
 		local function areas()
 			local out = {}
 			for _, frame in ipairs(game.frames) do
-				if frame.scripts.OnEnter ~= nil and frame:IsVisible() then
+				-- The title bar's scope button (a child of the window itself) is not one.
+				local inTab = frame.parent ~= nil and frame.parent.parent ~= game.global("UIParent")
+				if frame.scripts.OnEnter ~= nil and inTab and frame:IsVisible() then
 					out[#out + 1] = frame
 				end
 			end
