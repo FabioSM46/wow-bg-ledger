@@ -216,11 +216,16 @@ function MinimapButton.Update()
 end
 
 -- Re-places the button after the minimap may have changed (a loading screen, a resize).
--- Does nothing once a collector has reparented the button: it must not show a button the
--- collector hid, nor move one the collector placed.
+-- It never shows or hides the button: only ADDON_LOADED (the saved flag) and /bgl minimap
+-- do, so a button another addon hid stays hidden, whatever its parent. It moves the button
+-- only while its parent is Minimap: a collector that reparented it owns its position. A
+-- collector that keeps Minimap as the parent and only re-anchors the button cannot be told
+-- apart from the button's own placement, so the button would be moved back after a
+-- loading screen; the collectors this targets (EllesmereUIMinimap, MinimapButtonBag-style
+-- addons) reparent.
 local function replace()
 	if MinimapButton.OnMinimap() then
-		MinimapButton.Update()
+		place(settings().angle)
 	end
 end
 
@@ -363,8 +368,8 @@ end)
 
 -- Placed once more after every loading screen: an addon that reshapes the minimap (a new
 -- GetMinimapShape answer or size) may have done so after PLAYER_LOGIN, and addon load order
--- is not guaranteed. It only re-reads the shape and size and saves nothing, and does
--- nothing at all while a collector holds the button.
+-- is not guaranteed. It only re-reads the shape and size: it saves nothing, never changes
+-- whether the button is shown, and does not move a button a collector reparented.
 ns.On("PLAYER_ENTERING_WORLD", replace)
 
 ns.Slash.Register("minimap", function()
