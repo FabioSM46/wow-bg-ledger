@@ -81,11 +81,14 @@ describe("Chat", function()
 			}, format(matches, nil, 16412))
 		end)
 
-		it("sums the scoreboard honor of each match, the currency delta only as a fallback", function()
+		it("sums the currency delta of each match, the scoreboard honor only as a fallback", function()
 			local scored = match("Warsong Gulch", "win", TODAY + 10, 500)
 			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 400 }
-			local lines = format({ scored, match("Arathi Basin", "loss", TODAY + 20, 30) }, nil)
-			assert.truthy(lines[1]:find(", 430 honor,", 1, true))
+			local noCurrency = match("Arathi Basin", "loss", TODAY + 20, 30)
+			noCurrency.honorAfter = nil
+			noCurrency.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 70 }
+			local lines = format({ scored, noCurrency }, nil)
+			assert.truthy(lines[1]:find(", 570 honor,", 1, true))
 		end)
 
 		it("prints the honor total the game reports, or - when it reports none", function()

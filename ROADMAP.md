@@ -30,8 +30,9 @@ Goal: every battleground is recorded automatically, and `/bgl` prints a summary 
   - map, date and time, duration, faction, character (name + realm)
   - result: win, loss, draw, or left early (left before the match ended); win and loss are
     verified in game, draw and left early are not yet (see "Match detection" below)
-- [x] Honor earned in the match: the scoreboard's Honor value for your row, with the currency
-  difference before and after only as a fallback; your honor total is the game's own (D11)
+- [x] Honor earned in the match: the honor currency difference the game credited for it, with
+  the scoreboard's Honor value for your row as the fallback; your honor total is the game's own
+  (D11)
 - [x] Marks earned, derived from the result: defaults win 3, draw 1, loss 1, left early 0, configurable
 - [ ] Find out how the client reports the end of a match and a draw (see "Match detection" below)
 - [ ] Rejoining the same battleground (after a disconnect, crash or `/reload`) continues the same entry instead of creating a new one
@@ -85,6 +86,11 @@ Alterac Valley matches:
   deaths as its first four returns and the honor column as its fifth (`(name, 11, 38, 5, 400, …)`).
   Not verified yet: that `C_PvP.GetScoreInfo(i).honorGained` exists on 16001 and equals the
   scoreboard's Honor column (issue #45).
+- The scoreboard's Honor column does not hold all the honor a match credits. In three Arathi
+  Basin losses the column read 391, 443 and 626 while the honor currency rose 471, 523 and 706:
+  exactly 80 more each time, arriving within the 60 s settle window after the end, with no
+  turn-in in between. The column leaves out an end-of-match bonus, so the currency difference is
+  the honor of a match and the column only its fallback (D11, issue #89).
 - `CreateLine` and `CreateTexture` exist on a plain `Frame`, so the line charts of v0.3 can use
   real lines.
 - Every event the addon registers exists on this client.
@@ -149,7 +155,8 @@ WoW has no built-in chart widget, so the addon draws its own:
 Answered in game (see "Verified in game" above): there is no usable instance ID in
 `GetBattlefieldStatus`, honor is currency 1792, `CreateLine` is supported, `0` = Horde, and the
 own scoreboard row is identified by its GUID, and the scoreboard's Honor column equals the
-currency difference for the match (D11). Mark turn-ins (issues #68, #76): the marks are bag
+currency difference on an Alterac Valley match but leaves out an 80-honor end-of-match bonus on
+Arathi Basin losses, so the currency difference comes first (D11, issue #89). Mark turn-ins (issues #68, #76): the marks are bag
 items 20560, 20558 and 20559 (no Darkspear Islands mark or faction on this client),
 `C_Reputation.GetFactionDataByID` answers for 730, 729, 890, 889, 509 and 510, and one turn-in
 fires `QUEST_COMPLETE`, then the honor `CURRENCY_DISPLAY_UPDATE`, then `QUEST_TURNED_IN` (quest

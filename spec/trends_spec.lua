@@ -36,7 +36,8 @@ describe("Trends", function()
 		return { marks = { win = 3, draw = 1, loss = 1, left = 0 }, winrateCountsDrawsAndLeaves = true }
 	end
 
-	-- A match ending at endedAt with a result and the scoreboard honor it earned.
+	-- A match ending at endedAt with a result and the scoreboard honor it earned (no currency
+	-- reading, so the scoreboard honor is the honor of the match).
 	local function match(endedAt, result, honor)
 		return {
 			map = "Warsong Gulch",
@@ -187,7 +188,7 @@ describe("Trends", function()
 			assert.are.equal(2, winsAndLosses[1].marks)
 		end)
 
-		it("falls back to the currency delta for honor, as Stats.MatchHonor", function()
+		it("reads the currency delta for honor, as Stats.MatchHonor", function()
 			local from = at(2025, 11, 1)
 			local old =
 				{ map = "Warsong Gulch", endedAt = from + 10, result = "win", honorBefore = 10, honorAfter = 35 }

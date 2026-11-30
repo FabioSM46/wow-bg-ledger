@@ -94,8 +94,8 @@ local RECORDS = {
 -- { match = <the match record>, value = <number> }, or nil when no match has that value.
 --   longest, shortest   match.duration in seconds (a positive number); the shortest
 --                       excludes early leaves (result == "left")
---   mostHonor           Stats.MatchHonor (D11): the scoreboard honor, or the currency
---                       difference as the fallback
+--   mostHonor           Stats.MatchHonor (D11): the currency difference, or the
+--                       scoreboard honor as the fallback
 --   mostHonorableKills  match.score.honorableKills
 --   mostKillingBlows    match.score.killingBlows
 -- Only matches with one of the four results count. On a tie the earliest match keeps the
