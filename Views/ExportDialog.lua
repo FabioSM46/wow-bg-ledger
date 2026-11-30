@@ -125,12 +125,17 @@ local function button(parent, width, label)
 	return b
 end
 
--- Focuses the box and selects all its text, so Ctrl+C copies everything. The cursor goes
--- to the start, so the box shows the first lines.
+-- Focuses the box (when focus is true) and selects all its text, so Ctrl+C copies
+-- everything. The cursor goes to the start, so the box shows the first lines. A box
+-- without the focus is left alone: OnEditFocusGained selects everything when the player
+-- clicks back into it, and a sub-range the player selected is not lost on a refresh.
 local function selectAll(focus)
 	local box = dialog.box
 	if focus and type(box.SetFocus) == "function" then
 		box:SetFocus()
+	end
+	if type(box.HasFocus) == "function" and not box:HasFocus() then
+		return
 	end
 	if type(box.SetCursorPosition) == "function" then
 		box:SetCursorPosition(0)
@@ -159,6 +164,7 @@ local function update(ctx)
 	if message ~= nil then
 		text = ""
 		dialog.box:SetText("")
+		dialog.fit()
 		dialog.scroll:Hide()
 		dialog.hint:SetText("")
 		dialog.message:SetText(message)
@@ -173,6 +179,7 @@ local function update(ctx)
 	if newText ~= text or focusPending then
 		text = newText
 		dialog.box:SetText(text)
+		dialog.fit()
 		selectAll(focusPending)
 	end
 	focusPending = false
@@ -182,6 +189,7 @@ end
 local function revert(box)
 	if box:GetText() ~= text then
 		box:SetText(text)
+		dialog.fit()
 		box:HighlightText()
 	end
 end
@@ -256,7 +264,8 @@ local function build(content)
 	end
 	pcall(box.SetFontObject, box, "ChatFontNormal")
 	box:SetWidth(width - ExportDialog.SCROLLBAR_WIDTH)
-	box:SetHeight(math.max(ExportDialog.ROW_HEIGHT, height - top))
+	local minHeight = math.max(ExportDialog.ROW_HEIGHT, height - top)
+	box:SetHeight(minHeight)
 	box:SetTextColor(ns.ColorRGBA("text"))
 	box:SetScript("OnTextChanged", revert)
 	box:SetScript("OnEscapePressed", function(self)
@@ -266,6 +275,31 @@ local function build(content)
 		self:HighlightText()
 	end)
 	scroll:SetScrollChild(box)
+
+	-- The scroll child must be as tall as its text, or the scroll frame has no range to
+	-- scroll: an invisible font string of the box's font and width measures the text after
+	-- every SetText. The box keeps at least the height of the visible area, so a click
+	-- anywhere in it lands in the box.
+	local measure = Window.FontString(frame)
+	local fontObject = type(box.GetFontObject) == "function" and box:GetFontObject() or nil
+	pcall(measure.SetFontObject, measure, fontObject or "ChatFontNormal")
+	measure:SetWidth(width - ExportDialog.SCROLLBAR_WIDTH)
+	if type(measure.SetWordWrap) == "function" then
+		measure:SetWordWrap(true)
+	end
+	measure:SetAlpha(0)
+	measure:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+	function dialog.fit()
+		measure:SetText(box:GetText() or "")
+		local textHeight = measure:GetStringHeight()
+		if type(textHeight) ~= "number" or textHeight ~= textHeight then
+			textHeight = 0
+		end
+		box:SetHeight(math.max(minHeight, textHeight + 4))
+		if type(scroll.UpdateScrollChildRect) == "function" then
+			scroll:UpdateScrollChildRect()
+		end
+	end
 	-- A click anywhere in the text area focuses the box, even below the last line.
 	scroll:EnableMouse(true)
 	scroll:SetScript("OnMouseDown", function()

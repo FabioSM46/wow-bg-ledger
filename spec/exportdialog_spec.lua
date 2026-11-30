@@ -261,6 +261,32 @@ describe("ExportDialog", function()
 			assert.is_false(ExportDialog.IsShown())
 		end)
 
+		it("sizes the box to its text, so the scroll frame can reach the last line", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			bgl("export")
+			local measure
+			for _, region in ipairs(scroll().parent.regions) do
+				if region.kind == "FontString" and region.text == box().text then
+					measure = region
+				end
+			end
+			assert.is_not_nil(measure)
+			measure.GetStringHeight = function()
+				return 5000
+			end
+			box().SetHeight = function(self, height)
+				self.height = height
+			end
+			ExportDialog.SetFormat("json")
+			assert.are.equal(box().text, measure.text)
+			assert.are.equal(5004, box().height)
+			measure.GetStringHeight = function()
+				return 10
+			end
+			ExportDialog.SetFormat("csv")
+			assert.is_true(box().height > 10)
+		end)
+
 		it("puts the generated text back after an edit", function()
 			start(store({ match("Warsong Gulch", "win") }))
 			bgl("export")
