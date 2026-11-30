@@ -76,3 +76,7 @@ A `v<version>` tag on a `main` commit starts `.github/workflows/release.yml`, wh
 
 World of Warcraft is a trademark of Blizzard Entertainment. BG Ledger is an independent project,
 neither affiliated with nor endorsed by Blizzard.
+
+## Licence
+
+BG Ledger is distributed under the [MIT License](LICENSE).

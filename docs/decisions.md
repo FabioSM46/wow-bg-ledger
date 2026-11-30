@@ -133,3 +133,8 @@ so a button another addon hid stays hidden. Ownership is read from the parent al
 collector that leaves the parent as `Minimap` and only re-anchors the button would see it
 moved back after a loading screen. The targeted collectors reparent. Click, tooltip and
 `/bgl minimap` work in both cases.
+
+## D14 — Licence: MIT
+
+The addon is distributed under the MIT License, held by `FabioSM46`. `LICENSE` ships inside the
+release zip.
