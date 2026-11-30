@@ -8,6 +8,7 @@ describe("/bgl debug", function()
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
 		"Logic/Scoreboard.lua",
+		"Logic/Reputation.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",

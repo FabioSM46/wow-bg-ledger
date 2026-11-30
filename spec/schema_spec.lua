@@ -137,8 +137,8 @@ describe("Schema", function()
 		return db
 	end
 
-	it("is at version 4", function()
-		assert.are.equal(4, Schema.VERSION)
+	it("is at version 5", function()
+		assert.are.equal(5, Schema.VERSION)
 	end)
 
 	it("lists the window tabs in display order", function()
@@ -146,9 +146,9 @@ describe("Schema", function()
 	end)
 
 	describe("Defaults", function()
-		it("returns the v4 shape", function()
+		it("returns the v5 shape", function()
 			assert.are.same({
-				schemaVersion = 4,
+				schemaVersion = 5,
 				settings = {
 					marks = { win = 3, draw = 1, loss = 1, left = 0 },
 					winrateCountsDrawsAndLeaves = true,
@@ -189,13 +189,13 @@ describe("Schema", function()
 	end)
 
 	describe("Migrate", function()
-		it("turns nil into a v4 store", function()
+		it("turns nil into a v5 store", function()
 			local db, problem = Schema.Migrate(nil)
 			assert.is_nil(problem)
 			assert.are.same(Schema.Defaults(), db)
 		end)
 
-		it("turns an empty table into a v4 store, in place", function()
+		it("turns an empty table into a v5 store, in place", function()
 			local saved = {}
 			local db, problem = Schema.Migrate(saved)
 			assert.is_nil(problem)
@@ -215,12 +215,12 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(4, db.schemaVersion)
+				assert.are.equal(5, db.schemaVersion)
 				assert.are.same(WINDOW_DEFAULTS, db.settings.window)
 
 				-- Every field but the new ones and the version is deeply equal to the v1 store.
 				local expected = v1Store()
-				expected.schemaVersion = 4
+				expected.schemaVersion = 5
 				expected.settings.window = WINDOW_DEFAULTS
 				expected.settings.minimap = MINIMAP_DEFAULTS
 				assert.are.same(expected, db)
@@ -275,12 +275,12 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(4, db.schemaVersion)
+				assert.are.equal(5, db.schemaVersion)
 
 				-- Everything but the version and the v4 minimap setting is deeply equal to the
 				-- v2 store.
 				local expected = v2StoreWithHistory()
-				expected.schemaVersion = 4
+				expected.schemaVersion = 5
 				expected.settings.minimap = MINIMAP_DEFAULTS
 				assert.are.same(expected, db)
 
@@ -368,12 +368,12 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(4, db.schemaVersion)
+				assert.are.equal(5, db.schemaVersion)
 				assert.are.same(MINIMAP_DEFAULTS, db.settings.minimap)
 
 				-- Everything but the version and the new field is deeply equal to the v3 store.
 				local expected = v3Store()
-				expected.schemaVersion = 4
+				expected.schemaVersion = 5
 				expected.settings.minimap = MINIMAP_DEFAULTS
 				assert.are.same(expected, db)
 
@@ -413,10 +413,105 @@ describe("Schema", function()
 			end)
 		end)
 
-		it("leaves a v4 store identical", function()
+		describe("from v4 to v5", function()
+			-- A realistic v4 store as a v4 build left it: the v2 history above, with the
+			-- scoreboard honor of v3 on its newer matches, a moved and hidden minimap button,
+			-- an Alliance character whose matches were all recorded under v4 (Alterac Valley,
+			-- Warsong Gulch, Arathi Basin and a left match), and an open match.
+			local function v4Store()
+				local db = v2StoreWithHistory()
+				db.schemaVersion = 4
+				db.chars["Rexxar"].matches[1].score.honorGained = 350
+				db.settings.minimap = { angle = 12.5, hidden = true }
+				db.chars["Jaina"] = {
+					matches = {
+						{
+							map = "Alterac Valley",
+							faction = "Alliance",
+							startedAt = 1767400000,
+							endedAt = 1767402100,
+							duration = 2100,
+							result = "win",
+							winnerRaw = 1,
+							honorBefore = 20450,
+							honorAfter = 21130,
+							score = { killingBlows = 12, honorableKills = 61, deaths = 4, honorGained = 680 },
+						},
+						{
+							map = "Warsong Gulch",
+							faction = "Alliance",
+							startedAt = 1767402600,
+							endedAt = 1767403800,
+							duration = 1200,
+							result = "loss",
+							winnerRaw = 0,
+							honorBefore = 21130,
+							honorAfter = 21290,
+							score = { killingBlows = 2, honorableKills = 18, deaths = 7 },
+						},
+						{
+							map = "Arathi Basin",
+							faction = "Alliance",
+							startedAt = 1767404000,
+							endedAt = 1767404090,
+							duration = 90,
+							result = "left",
+							honorBefore = 21290,
+						},
+					},
+					open = {
+						map = "Alterac Valley",
+						faction = "Alliance",
+						startedAt = 1767405000,
+						honorBefore = 21290,
+					},
+				}
+				return db
+			end
+
+			it("moves only the version and keeps every match, open match and setting", function()
+				local saved = v4Store()
+				local matchesBefore, openBefore = {}, {}
+				for key, char in pairs(saved.chars) do
+					matchesBefore[key] = char.matches
+					openBefore[key] = char.open
+				end
+
+				local db, problem = Schema.Migrate(saved)
+				assert.is_nil(problem)
+				assert.are.equal(saved, db)
+				assert.are.equal(5, db.schemaVersion)
+
+				local expected = v4Store()
+				expected.schemaVersion = 5
+				assert.are.same(expected, db)
+				for key, matches in pairs(matchesBefore) do
+					assert.are.equal(matches, db.chars[key].matches)
+					assert.are.equal(openBefore[key], db.chars[key].open)
+				end
+				-- No reputation is invented for a match recorded before v5.
+				for _, char in pairs(db.chars) do
+					for _, match in ipairs(char.matches) do
+						assert.is_nil(match.reputation)
+						assert.is_nil(match.reputationBefore)
+					end
+				end
+				assert.are.same({ angle = 12.5, hidden = true }, db.settings.minimap)
+			end)
+
+			it("runs the v5 step without changing anything", function()
+				local saved = v4Store()
+				Schema.migrations[5](saved)
+				assert.are.same(v4Store(), saved)
+			end)
+		end)
+
+		it("leaves a v5 store identical", function()
 			local saved = v2StoreWithHistory()
-			saved.schemaVersion = 4
+			saved.schemaVersion = 5
 			saved.chars["Rexxar"].matches[1].score.honorGained = 350
+			saved.chars["Rexxar"].matches[1].reputationBefore = { [889] = 4200 }
+			saved.chars["Rexxar"].matches[1].reputation = { [889] = 35 }
 			saved.settings.minimap = { angle = 12.5, hidden = true }
 			local before = helper.copy(saved)
 			local db, problem = Schema.Migrate(saved)
@@ -493,23 +588,23 @@ describe("Schema", function()
 		it("runs every step of the chain from the stored version", function()
 			assert.are.equal(Schema.VERSION, #Schema.migrations)
 			local ran = {}
-			Schema.VERSION = 6
-			Schema.migrations[5] = function(db)
-				ran[#ran + 1] = 5
-				assert.are.equal(4, db.schemaVersion)
-				assert.is_table(db.settings.window)
-				assert.is_table(db.settings.minimap)
-				db.five = true
-			end
+			Schema.VERSION = 7
 			Schema.migrations[6] = function(db)
 				ran[#ran + 1] = 6
 				assert.are.equal(5, db.schemaVersion)
+				assert.is_table(db.settings.window)
+				assert.is_table(db.settings.minimap)
+				db.six = true
+			end
+			Schema.migrations[7] = function(db)
+				ran[#ran + 1] = 7
+				assert.are.equal(6, db.schemaVersion)
 			end
 			local db, problem = Schema.Migrate(v1Store())
 			assert.is_nil(problem)
-			assert.are.same({ 5, 6 }, ran)
-			assert.are.equal(6, db.schemaVersion)
-			assert.is_true(db.five)
+			assert.are.same({ 6, 7 }, ran)
+			assert.are.equal(7, db.schemaVersion)
+			assert.is_true(db.six)
 			assert.are.same(v1Store().chars, db.chars)
 		end)
 	end)

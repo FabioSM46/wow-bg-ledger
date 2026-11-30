@@ -10,6 +10,7 @@ describe("Summary", function()
 		"Logic/Records.lua",
 		"Logic/Form.lua",
 		"Logic/Query.lua",
+		"Logic/Reputation.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",

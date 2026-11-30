@@ -24,13 +24,19 @@ describe("Session", function()
 	end
 
 	before_each(function()
-		Session = helper.load({ "Logic/Result.lua", "Logic/Session.lua" }).Session
+		Session = helper.load({ "Logic/Result.lua", "Logic/Reputation.lua", "Logic/Session.lua" }).Session
 		store = { matches = {} }
 	end)
 
 	it("needs Logic/Result.lua loaded first", function()
 		assert.has_error(function()
 			helper.load("Logic/Session.lua")
+		end)
+	end)
+
+	it("needs Logic/Reputation.lua loaded first", function()
+		assert.has_error(function()
+			helper.load({ "Logic/Result.lua", "Logic/Session.lua" })
 		end)
 	end)
 
@@ -487,6 +493,98 @@ describe("Session", function()
 			assert.is_nil(Session.UpdateLastHonor({ matches = {} }, 750, 2005, 10))
 			assert.is_nil(Session.UpdateLastHonor(nil, 750, 2005, 10))
 			assert.are.equal(600, store.matches[1].honorAfter)
+		end)
+	end)
+
+	describe("reputation", function()
+		local function finish(overrides)
+			local snap = { winnerRaw = 0, now = 2000, honor = 600 }
+			for k, v in pairs(overrides or {}) do
+				snap[k] = v
+			end
+			return snap
+		end
+
+		it("stores the reading on entering as reputationBefore of a new match", function()
+			Session.OnEnterBattleground(store, enter({ reputation = { [889] = 4200 } }))
+			assert.are.same({ [889] = 4200 }, store.open.reputationBefore)
+			assert.is_nil(store.open.reputation)
+		end)
+
+		it("keeps the first reading when the match is continued", function()
+			Session.OnEnterBattleground(store, enter({ reputation = { [889] = 4200 } }))
+			Session.OnEnterBattleground(store, enter({ now = 1500, reputation = { [889] = 4300 } }))
+			assert.are.same({ [889] = 4200 }, store.open.reputationBefore)
+		end)
+
+		it("stores no reputationBefore, never 0, without a usable reading", function()
+			for _, readings in ipairs({ NONE, {}, { [889] = "4200" }, { [889] = 0 / 0 }, { x = 5 }, { [-1] = 5 } }) do
+				store = { matches = {} }
+				Session.OnEnterBattleground(store, enter({ reputation = readings }))
+				assert.is_nil(store.open.reputationBefore)
+			end
+		end)
+
+		it("records the gain at the end", function()
+			Session.OnEnterBattleground(store, enter({ reputation = { [889] = 4200 } }))
+			local _, match = Session.OnMatchEnd(store, finish({ reputation = { [889] = 4335 } }))
+			assert.are.same({ [889] = 135 }, match.reputation)
+			assert.are.same({ [889] = 4200 }, match.reputationBefore)
+		end)
+
+		it("records no gain when either reading is missing", function()
+			Session.OnEnterBattleground(store, enter({ reputation = { [889] = 4200 } }))
+			local _, match = Session.OnMatchEnd(store, finish())
+			assert.is_nil(match.reputation)
+
+			store = { matches = {} }
+			Session.OnEnterBattleground(store, enter())
+			_, match = Session.OnMatchEnd(store, finish({ reputation = { [889] = 4335 } }))
+			assert.is_nil(match.reputation)
+			assert.is_nil(match.reputationBefore)
+		end)
+
+		it("ignores a reading of another faction at the end", function()
+			Session.OnEnterBattleground(store, enter({ reputation = { [889] = 4200 } }))
+			local _, match = Session.OnMatchEnd(store, finish({ reputation = { [730] = 9000 } }))
+			assert.is_nil(match.reputation)
+		end)
+
+		describe("UpdateLastReputation", function()
+			before_each(function()
+				Session.OnEnterBattleground(store, enter({ reputation = { [889] = 4200 } }))
+				Session.OnMatchEnd(store, finish({ reputation = { [889] = 4300 } }))
+			end)
+
+			it("replaces the gain within the window after the end", function()
+				local action, match = Session.UpdateLastReputation(store, { [889] = 4335 }, 2030, 60)
+				assert.are.equal("updated", action)
+				assert.are.same({ [889] = 135 }, match.reputation)
+			end)
+
+			it("changes nothing after the window, before the end or with the same gain", function()
+				assert.is_nil(Session.UpdateLastReputation(store, { [889] = 4335 }, 2061, 60))
+				assert.is_nil(Session.UpdateLastReputation(store, { [889] = 4335 }, 1999, 60))
+				assert.is_nil(Session.UpdateLastReputation(store, { [889] = 4300 }, 2030, 60))
+				assert.are.same({ [889] = 100 }, store.matches[1].reputation)
+			end)
+
+			it("changes nothing without a usable reading or store", function()
+				assert.is_nil(Session.UpdateLastReputation(store, nil, 2030, 60))
+				assert.is_nil(Session.UpdateLastReputation(store, { [889] = "x" }, 2030, 60))
+				assert.is_nil(Session.UpdateLastReputation(store, { [889] = 4335 }, nil, 60))
+				assert.is_nil(Session.UpdateLastReputation(nil, { [889] = 4335 }, 2030, 60))
+				assert.are.same({ [889] = 100 }, store.matches[1].reputation)
+			end)
+
+			it("fills the gain of a match left early", function()
+				Session.OnEnterBattleground(store, enter({ now = 3000, reputation = { [889] = 4400 } }))
+				Session.OnQueueSlotGone(store, { now = 3100 })
+				local action, match = Session.UpdateLastReputation(store, { [889] = 4410 }, 3110, 60)
+				assert.are.equal("updated", action)
+				assert.are.equal("left", match.result)
+				assert.are.same({ [889] = 10 }, match.reputation)
+			end)
 		end)
 	end)
 end)

@@ -14,7 +14,7 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 4
+Schema.VERSION = 5
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
 -- Adding a tab needs no migration: a saved tab that is not in this list reads as the first.
@@ -37,9 +37,9 @@ end
 
 -- One account-wide store, matches kept per character (D9).
 --
--- v4:
+-- v5:
 --   {
---     schemaVersion = 4,
+--     schemaVersion = 5,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
@@ -51,8 +51,11 @@ end
 --   }
 --
 -- A match record (Logic/Session.lua) may carry score.honorGained, the scoreboard's own
--- Honor value for the player's row (D11).
+-- Honor value for the player's row (D11), and since v5 reputationBefore and reputation,
+-- { [factionId] = number }: the battleground's reputation on entering and the gain after
+-- the end (Logic/Reputation.lua, issue #78).
 --
+-- v4: the same as v5; its match records have no reputationBefore and no reputation.
 -- v3: the same as v4 without settings.minimap.
 -- v2: the same as v3; its match records have no score.honorGained.
 -- v1: the same as v2 without settings.window.
@@ -123,6 +126,12 @@ Schema.migrations = {
 	[4] = function(db)
 		fillMissing(db, { settings = { minimap = minimapDefaults() } })
 	end,
+	-- 4 -> 5: a match record may carry reputationBefore and reputation (issue #78). Nothing
+	-- is added to the store: the reputation before an old match was never read, so no gain
+	-- is invented for it. Every match, open match and setting stays exactly as it was; only
+	-- the version moves, so a build older than this one reports the store as newer and
+	-- leaves it untouched.
+	[5] = function() end,
 }
 
 -- Brings a saved store up to Schema.VERSION.

@@ -23,20 +23,27 @@
 -- untrusted input: a field of the wrong type is read as missing, and a missing value is
 -- stored as nil, never as 0.
 --
--- The match record (schema v3; v1 and v2 had no score.honorGained):
+-- The match record (schema v5; v1 and v2 had no score.honorGained, v1 to v4 no
+-- reputationBefore and no reputation):
 --   {
 --     map, instanceId, faction,
 --     startedAt, endedAt, duration,            -- seconds
 --     result, winnerRaw,                       -- Logic/Result.lua
 --     honorBefore, honorAfter,                 -- the honor currency, a raw fallback (D11)
 --     score = { killingBlows, honorableKills, deaths, honorGained },
+--     reputationBefore = { [factionId] = <value on entering> },
+--     reputation = { [factionId] = <value after the end - value on entering> },
 --   }
+-- reputationBefore holds the battleground's faction (Logic/Reputation.lua) when the game
+-- reported its value on entering; reputation holds the gain once a value after the end was
+-- read. Either is absent, never 0, when its readings are missing.
 local _, ns = ...
 
 local Session = {}
 ns.Session = Session
 
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Session.lua")
+local Reputation = assert(ns.Reputation, "Logic/Reputation.lua must be loaded before Logic/Session.lua")
 
 local function number(value)
 	-- value == value rejects NaN.
@@ -90,6 +97,45 @@ local function copyScore(score)
 	}
 end
 
+-- A copy of readings { [factionId] = value } keeping only positive whole faction IDs with
+-- a finite number, or nil when none is left.
+local function copyReadings(readings)
+	if type(readings) ~= "table" then
+		return nil
+	end
+	local copy, any = {}, false
+	for id, value in pairs(readings) do
+		if type(id) == "number" and id > 0 and id == math.floor(id) and Reputation.Delta(value, value) ~= nil then
+			copy[id] = value
+			any = true
+		end
+	end
+	return any and copy or nil
+end
+
+-- Sets match.reputation from readings after the end, for every faction the match has a
+-- reading on entering for. Returns true when a gain changed.
+local function applyReputation(match, readings)
+	local before = match.reputationBefore
+	if type(before) ~= "table" or type(readings) ~= "table" then
+		return false
+	end
+	local changed = false
+	for id, value in pairs(before) do
+		local delta = Reputation.Delta(value, readings[id])
+		if delta ~= nil then
+			if type(match.reputation) ~= "table" then
+				match.reputation = {}
+			end
+			if match.reputation[id] ~= delta then
+				match.reputation[id] = delta
+				changed = true
+			end
+		end
+	end
+	return changed
+end
+
 -- Moves the open match into the history.
 local function close(store, match)
 	store.matches[#store.matches + 1] = match
@@ -105,7 +151,9 @@ local function closeAsLeft(store, match, now)
 end
 
 -- Entering a battleground instance.
---   snap = { map, instanceId, faction, now, honor, ended }
+--   snap = { map, instanceId, faction, now, honor, ended, reputation }
+-- reputation is { [factionId] = value }, the battleground's reputation on entering; it is
+-- stored as reputationBefore of a new match only (a rejoin keeps the first reading).
 -- ended is true when the game already reports a winner for this battleground; any other
 -- value is read as a battleground still in play.
 -- Returns:
@@ -160,13 +208,16 @@ function Session.OnEnterBattleground(store, snap)
 		faction = type(snap.faction) == "string" and snap.faction or nil,
 		startedAt = now,
 		honorBefore = number(snap.honor),
+		reputationBefore = copyReadings(snap.reputation),
 	}
 	store.open = match
 	return "opened", match, previous
 end
 
 -- The game reported a winner.
---   snap = { winnerRaw, now, runTime, honor, score }
+--   snap = { winnerRaw, now, runTime, honor, score, reputation }
+-- reputation is { [factionId] = value } read after the end: the gain is recorded for each
+-- faction the match has a reading on entering for.
 -- winnerRaw is the number the game reports; any other value is read as no winner.
 -- runTime is the match length in seconds as the game reports it (the caller converts it);
 -- without it the duration is now - startedAt.
@@ -198,6 +249,7 @@ function Session.OnMatchEnd(store, snap)
 	open.result = result
 	open.honorAfter = number(snap.honor)
 	open.score = copyScore(snap.score)
+	applyReputation(open, snap.reputation)
 	close(store, open)
 	return "closed", open
 end
@@ -239,5 +291,31 @@ function Session.UpdateLastHonor(store, honor, now, window)
 		return nil
 	end
 	last.honorAfter = honor
+	return "updated", last
+end
+
+-- The reputation, like the honor, can arrive after the end of the match. readings
+-- { [factionId] = value } replace the gains of the last recorded match when now is within
+-- window seconds of its endedAt; a faction without a reading keeps its gain.
+-- Returns "updated", match, or nil when it changed nothing.
+function Session.UpdateLastReputation(store, readings, now, window)
+	if not validStore(store) or type(readings) ~= "table" then
+		return nil
+	end
+	now, window = number(now), number(window)
+	if now == nil or window == nil then
+		return nil
+	end
+	local last = store.matches[#store.matches]
+	if type(last) ~= "table" then
+		return nil
+	end
+	local endedAt = number(last.endedAt)
+	if endedAt == nil or now < endedAt or now - endedAt > window then
+		return nil
+	end
+	if not applyReputation(last, readings) then
+		return nil
+	end
 	return "updated", last
 end
