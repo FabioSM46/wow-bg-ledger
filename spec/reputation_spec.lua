@@ -26,6 +26,75 @@ describe("Reputation", function()
 		end)
 	end)
 
+	describe("IsBattlegroundFaction", function()
+		it("is true for each battleground's faction, either side", function()
+			for _, id in ipairs({ 730, 729, 890, 889, 509, 510 }) do
+				assert.is_true(Reputation.IsBattlegroundFaction(id))
+			end
+		end)
+
+		it("is false for any other value", function()
+			for _, value in ipairs({ 0, 72, 1, "730", 730.5, true }) do
+				assert.is_false(Reputation.IsBattlegroundFaction(value))
+			end
+			assert.is_false(Reputation.IsBattlegroundFaction(nil))
+		end)
+	end)
+
+	describe("DefaultFaction", function()
+		local function match(gains)
+			return { map = "any", reputation = gains }
+		end
+
+		it("is Alterac Valley's faction for the side without recorded reputation", function()
+			assert.are.equal(730, Reputation.DefaultFaction({}, "Alliance"))
+			assert.are.equal(729, Reputation.DefaultFaction(nil, "Horde"))
+			assert.are.equal(729, Reputation.DefaultFaction({ { map = "Warsong Gulch" } }, "Horde"))
+			assert.are.equal(729, Reputation.DefaultFaction({ match({ [889] = 0 }) }, "Horde"))
+		end)
+
+		it("picks the side's battleground faction with the most recorded reputation", function()
+			local matches = {
+				match({ [889] = 35 }),
+				match({ [510] = 20 }),
+				match({ [889] = 40 }),
+				match({ [729] = 60 }),
+				match({ [510] = 70 }),
+			}
+			assert.are.equal(510, Reputation.DefaultFaction(matches, "Horde"))
+		end)
+
+		it("counts only the side's factions", function()
+			local matches = { match({ [890] = 500 }), match({ [889] = 10 }) }
+			assert.are.equal(889, Reputation.DefaultFaction(matches, "Horde"))
+			assert.are.equal(890, Reputation.DefaultFaction(matches, "Alliance"))
+		end)
+
+		it("keeps the earlier map on a tie", function()
+			local matches = { match({ [890] = 50 }), match({ [730] = 50 }), match({ [509] = 50 }) }
+			assert.are.equal(730, Reputation.DefaultFaction(matches, "Alliance"))
+			matches = { match({ [509] = 50 }), match({ [890] = 50 }) }
+			assert.are.equal(890, Reputation.DefaultFaction(matches, "Alliance"))
+		end)
+
+		it("skips unusable matches and gains, and modifies nothing", function()
+			local matches = {
+				"garbage",
+				match("oops"),
+				match({ [509] = "300", [890] = math.huge }),
+				match({ [509] = 5 }),
+			}
+			local before = helper.copy(matches)
+			assert.are.equal(509, Reputation.DefaultFaction(matches, "Alliance"))
+			assert.are.same(before, matches)
+		end)
+
+		it("is nil for an unknown side", function()
+			assert.is_nil(Reputation.DefaultFaction({}, nil))
+			assert.is_nil(Reputation.DefaultFaction({}, "Neutral"))
+		end)
+	end)
+
 	describe("Delta", function()
 		it("is after - before", function()
 			assert.are.equal(350, Reputation.Delta(40653, 41003))

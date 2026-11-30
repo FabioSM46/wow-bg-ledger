@@ -10,7 +10,7 @@
 --                 under a line naming how many characters it covers
 --   /bgl help     the list of commands
 --
--- /bgl show is registered by Views/Window.lua.
+-- /bgl show is registered by Views/Window.lua, /bgl goal by Game/Goals.lua.
 local _, ns = ...
 
 local Chat = {}
@@ -32,6 +32,10 @@ local HELP = {
 	"/bgl account: the same summary for every character of the account",
 	"/bgl show: open or close the window (/bgl show reset: back to the middle of the screen)",
 	"/bgl minimap: hide or show the minimap button",
+	"/bgl goal: your honor and reputation goals",
+	"/bgl goal honor <amount>: the honor target (at most the game's maximum)",
+	"/bgl goal faction <id> or auto: the battleground faction of the reputation goal",
+	"/bgl goal standing <name>: the reputation standing to reach (hated to exalted)",
 	"/bgl debug: toggle the log of battleground events",
 	"/bgl debug dump: print one snapshot of the game values",
 	"/bgl help: this list",

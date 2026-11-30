@@ -56,3 +56,54 @@ function Reputation.Delta(before, after)
 	end
 	return after - before
 end
+
+-- The battleground maps in the order DefaultFaction prefers them on a tie: Alterac Valley,
+-- the default reputation goal, first.
+Reputation.MAPS = { "Alterac Valley", "Warsong Gulch", "Arathi Basin" }
+
+-- True when id is the faction of a battleground of Reputation.FACTION_BY_MAP, either side.
+function Reputation.IsBattlegroundFaction(id)
+	for _, byFaction in pairs(Reputation.FACTION_BY_MAP) do
+		for _, factionId in pairs(byFaction) do
+			if factionId == id then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- The reputation goal when settings.goals.faction is nil (issue #80): of the battleground
+-- factions of side ("Alliance" or "Horde"), the one with the most reputation recorded over
+-- matches (the sum of match.reputation), else Alterac Valley's. A tie keeps the earlier map
+-- of Reputation.MAPS. nil when side is not a faction of Reputation.FACTION_BY_MAP. matches
+-- are read, never modified; a match or a gain that is not usable is skipped.
+function Reputation.DefaultFaction(matches, side)
+	local fallback = Reputation.FactionFor(Reputation.MAPS[1], side)
+	if fallback == nil then
+		return nil
+	end
+	local totals = {}
+	if type(matches) == "table" then
+		for _, match in ipairs(matches) do
+			local gains = type(match) == "table" and match.reputation or nil
+			if type(gains) == "table" then
+				for id, gain in pairs(gains) do
+					gain = number(gain)
+					if gain ~= nil then
+						totals[id] = (totals[id] or 0) + gain
+					end
+				end
+			end
+		end
+	end
+	local best, bestTotal = fallback, 0
+	for _, map in ipairs(Reputation.MAPS) do
+		local id = Reputation.FactionFor(map, side)
+		local total = id and totals[id] or nil
+		if total ~= nil and total > bestTotal then
+			best, bestTotal = id, total
+		end
+	end
+	return best
+end

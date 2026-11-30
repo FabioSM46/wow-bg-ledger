@@ -14,7 +14,7 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 5
+Schema.VERSION = 6
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
 -- Adding a tab needs no migration: a saved tab that is not in this list reads as the first.
@@ -35,17 +35,34 @@ local function minimapDefaults()
 	return { angle = Schema.MINIMAP_DEFAULT_ANGLE, hidden = false }
 end
 
+-- The reputation standings, indexed by the game's standing ID (1 Hated .. 8 Exalted, the
+-- reaction Tracker.ReadReputation reports). settings.goals.standing holds one of these names.
+Schema.STANDINGS = { "hated", "hostile", "unfriendly", "neutral", "friendly", "honored", "revered", "exalted" }
+
+-- The goals of the Goals tab (issue #80): the honor target is the honor cap of WoW Forever
+-- (the maxQuantity of currency 1792), the standing the top one.
+Schema.DEFAULT_HONOR_TARGET = 25000
+Schema.DEFAULT_STANDING = "exalted"
+
+-- Returns a new table on every call. faction is absent: nil means "the battleground faction
+-- of the player's side with the most recorded reputation, else Alterac Valley's"
+-- (Reputation.DefaultFaction).
+local function goalsDefaults()
+	return { honorTarget = Schema.DEFAULT_HONOR_TARGET, standing = Schema.DEFAULT_STANDING }
+end
+
 -- One account-wide store, matches kept per character (D9).
 --
--- v5:
+-- v6:
 --   {
---     schemaVersion = 5,
+--     schemaVersion = 6,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
 --       debug = false,
 --       window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" },
 --       minimap = { angle = 225, hidden = false },           -- D12
+--       goals = { honorTarget = 25000, faction = nil, standing = "exalted" }, -- issue #80
 --     },
 --     chars = { ["Name-Realm"] = { matches = {}, open = nil } },
 --   }
@@ -55,6 +72,7 @@ end
 -- { [factionId] = number }: the battleground's reputation on entering and the gain after
 -- the end (Logic/Reputation.lua, issue #78).
 --
+-- v5: the same as v6 without settings.goals.
 -- v4: the same as v5; its match records have no reputationBefore and no reputation.
 -- v3: the same as v4 without settings.minimap.
 -- v2: the same as v3; its match records have no score.honorGained.
@@ -74,6 +92,7 @@ function Schema.Defaults()
 			debug = false,
 			window = windowDefaults(),
 			minimap = minimapDefaults(),
+			goals = goalsDefaults(),
 		},
 		chars = {},
 	}
@@ -132,6 +151,12 @@ Schema.migrations = {
 	-- the version moves, so a build older than this one reports the store as newer and
 	-- leaves it untouched.
 	[5] = function() end,
+	-- 5 -> 6: settings.goals, the honor target and the reputation goal of the Goals tab
+	-- (issue #80). Only that field is added; every match, open match and other setting
+	-- stays as it was.
+	[6] = function(db)
+		fillMissing(db, { settings = { goals = goalsDefaults() } })
+	end,
 }
 
 -- Brings a saved store up to Schema.VERSION.
@@ -258,6 +283,69 @@ function Schema.MinimapSettings(db)
 		minimap.hidden = false
 	end
 	return minimap
+end
+
+-- The standing ID (1 Hated .. 8 Exalted) of a standing name of Schema.STANDINGS, in any
+-- letter case, or nil for anything else.
+function Schema.StandingId(name)
+	if type(name) ~= "string" then
+		return nil
+	end
+	name = string.lower(name)
+	for id, standing in ipairs(Schema.STANDINGS) do
+		if standing == name then
+			return id
+		end
+	end
+	return nil
+end
+
+-- Returns db.settings.goals, creating it from the defaults when missing or not a table, and
+-- resetting invalid values in place, so the Goals tab can read every field without checking
+-- it. A settings that is not a table becomes a table holding only goals, as in
+-- WindowSettings and MinimapSettings: Schema.Migrate fills every other missing setting on
+-- every load (its final fillMissing), whatever the stored version.
+--   honorTarget  a whole number of at least 1 (a fraction is rounded down); anything else,
+--                a non-positive value included, becomes Schema.DEFAULT_HONOR_TARGET. When
+--                maxHonor, the game's honor cap, is a positive number, a target above it
+--                is capped to it (the game reports the cap: Tracker.ReadHonorMax).
+--   faction      a positive whole faction ID, or nil (automatic, Reputation.DefaultFaction)
+--   standing     a name of Schema.STANDINGS, stored in lower case; anything else becomes
+--                Schema.DEFAULT_STANDING
+-- Returns nil when db is not a table.
+function Schema.GoalSettings(db, maxHonor)
+	if type(db) ~= "table" then
+		return nil
+	end
+	if type(db.settings) ~= "table" then
+		db.settings = {}
+	end
+	local goals = db.settings.goals
+	if type(goals) ~= "table" then
+		goals = goalsDefaults()
+		db.settings.goals = goals
+	end
+
+	local target = goals.honorTarget
+	if finiteNumber(target) then
+		target = math.floor(target)
+	end
+	if not finiteNumber(target) or target < 1 then
+		target = Schema.DEFAULT_HONOR_TARGET
+	end
+	if finiteNumber(maxHonor) and maxHonor >= 1 and target > maxHonor then
+		target = math.floor(maxHonor)
+	end
+	goals.honorTarget = target
+
+	local faction = goals.faction
+	if not finiteNumber(faction) or faction < 1 or faction ~= math.floor(faction) then
+		goals.faction = nil
+	end
+
+	local standing = Schema.StandingId(goals.standing)
+	goals.standing = standing and Schema.STANDINGS[standing] or Schema.DEFAULT_STANDING
+	return goals
 end
 
 -- "Name-Realm", the key of a character in db.chars (D9). A missing or empty realm gives

@@ -199,6 +199,31 @@ function Tracker.ReadHonor()
 	return honor
 end
 
+-- The game's honor cap: the maxQuantity of the honor currency (25000 on WoW Forever,
+-- currency 1792), or nil when no currency answers with a positive one (the legacy
+-- GetHonorCurrency reports no cap). The goal settings cap the honor target to it.
+function Tracker.ReadHonorMax()
+	local currency = C_CurrencyInfo
+	if type(currency) ~= "table" then
+		return nil
+	end
+	local ids = Debug.HONOR_CURRENCY_IDS
+	if honorSource ~= nil and honorSource.id ~= nil then
+		ids = { honorSource.id }
+	end
+	for _, id in ipairs(ids) do
+		local info = safe(currency.GetCurrencyInfo, id)
+		if type(info) == "table" and nonEmpty(info.name) ~= nil then
+			local max = number(info.maxQuantity)
+			if max ~= nil and max > 0 then
+				return max
+			end
+			return nil
+		end
+	end
+	return nil
+end
+
 -- A reading of one faction, or nil unless the name is set and the value is a number.
 -- reaction, min and max are kept only when they are numbers: at the top standing the game
 -- can report no next threshold, and the value alone still records the match's gain.
