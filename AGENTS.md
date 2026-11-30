@@ -59,6 +59,9 @@ asks for a new pure function, it does not compute it inline.
 - **No global leaks.** Every file starts from `local addonName, ns = ...` and shares state
   through `ns`. The only globals are the SavedVariables and the `SLASH_*` names; `.luacheckrc`
   declares them and the WoW API globals the addon reads, so an accidental global is a lint error.
+  One recorded exception: the minimap button's frame name, `BGLedgerMinimapButton`, so that
+  minimap button collectors can find it (`docs/decisions.md`, D13). A new named frame needs its
+  own decision.
 - **Lua 5.1 only**: no `goto`, no integer division `//`, no bitwise operators, no `utf8`
   library. `#` on a table with holes is undefined: keep arrays dense.
 - **The interface version is `16001`.** An API that exists in retail is not assumed to exist on
