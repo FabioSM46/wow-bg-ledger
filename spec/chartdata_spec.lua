@@ -102,6 +102,16 @@ describe("ChartData", function()
 		end)
 	end)
 
+	it("charts the honor Stats.MatchHonor gives each match (D11)", function()
+		local ns = helper.load({ "Logic/Result.lua", "Logic/Stats.lua", "Logic/ChartData.lua" })
+		local scored = { map = "Arathi Basin", result = "win", honorBefore = 0, honorAfter = 900 }
+		scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 400 }
+		local old = { map = "Arathi Basin", result = "loss", honorBefore = 900, honorAfter = 950 }
+		local bars = ns.ChartData.PerMap(ns.Stats.ByMap({ scored, old }, {}), "honor")
+		assert.are.equal(450, bars[1].value)
+		assert.are.equal("Honor: 450", bars[1].tooltip[5])
+	end)
+
 	describe("tooltip", function()
 		it("carries the exact numbers as plain strings", function()
 			local bars = ChartData.PerMap(byMap(), "honor")

@@ -5,7 +5,7 @@
 -- The History tab and its filter bar read their rows from here; they sort and filter
 -- nothing themselves.
 --
--- Matches are the v1 records of Logic/Session.lua; any field may be nil. They are read,
+-- Matches are the records of Logic/Session.lua; any field may be nil. They are read,
 -- never modified, and every function returns a new dense array.
 local _, ns = ...
 
@@ -21,8 +21,8 @@ local SECONDS_PER_DAY = 86400
 -- The period presets of the filter bar, in the order it shows them.
 Query.PERIODS = { "today", "week", "30days", "all" }
 
--- The honor a match earned, by the one rule Stats uses for its totals.
-Query.HonorDelta = Stats.HonorDelta
+-- The honor a match earned, by the one rule Stats uses for its totals (D11).
+Query.MatchHonor = Stats.MatchHonor
 
 -- A real number: not nil, not a string, not NaN.
 local function isNumber(value)
@@ -93,7 +93,7 @@ local KEYS = {
 	duration = function(match)
 		return isNumber(match.duration) and match.duration or nil
 	end,
-	honor = Stats.HonorDelta,
+	honor = Stats.MatchHonor,
 	kb = scoreField("killingBlows"),
 	hk = scoreField("honorableKills"),
 	deaths = scoreField("deaths"),

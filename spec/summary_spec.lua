@@ -145,7 +145,7 @@ describe("Summary", function()
 		end)
 
 		it("shows the numbers /bgl prints", function()
-			local rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE))
+			local rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE, 16412))
 			assert.are.same(
 				{
 					{ "", "Games", "W", "L", "D", "Left", "Winrate", "Honor", "Marks" },
@@ -153,6 +153,7 @@ describe("Summary", function()
 					{ "Today", "2", "2", "0", "0", "0", "100%", "80", "6" },
 					{ "This week", "2", "2", "0", "0", "0", "100%", "80", "6" },
 					{ "All time", "5", "2", "1", "1", "1", "40%", "100", "8" },
+					{ "Honor now: 16412" },
 				},
 				(function()
 					local out = {}
@@ -166,6 +167,18 @@ describe("Summary", function()
 			assert.are.same({ "Warsong Gulch", "3", "2", "1", "", "", "67%" }, texts(rows.maps[2]))
 			assert.are.same({ "Arathi Basin", "2", "0", "0", "1", "1", "0%" }, texts(rows.maps[3]))
 			assert.are.equal(3, #rows.maps)
+		end)
+
+		it("ends the top table with the game's honor total, - when unreadable", function()
+			local rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE, 250))
+			local last = rows.top[#rows.top]
+			assert.are.equal("Honor now: 250", last.label)
+			assert.is_true(last.wide)
+			assert.are.same({}, last.cells)
+			assert.are.equal(Chat.HonorNowLine(250), last.label)
+
+			rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE, nil))
+			assert.are.equal("Honor now: -", rows.top[#rows.top].label)
 		end)
 
 		it("colours only the result counts", function()
@@ -205,7 +218,7 @@ describe("Summary", function()
 					{ Total = "Total", Today = "Today", ["This week"] = "This week", ["All time"] = "All time" }
 				local found = 0
 				for _, text in ipairs(chat) do
-					for i = 2, #rows.top do
+					for i = 2, #rows.top - 1 do
 						local row = rows.top[i]
 						local prefix = labels[row.label] .. ": "
 						if text:sub(1, #prefix) == prefix then
@@ -222,7 +235,7 @@ describe("Summary", function()
 						end
 					end
 				end
-				assert.are.equal(#rows.top - 1 + #rows.maps - 1, found)
+				assert.are.equal(#rows.top - 2 + #rows.maps - 1, found)
 			end
 		end)
 
@@ -246,17 +259,17 @@ describe("Summary", function()
 			for i = 1, 6 do
 				matches[i] = match("Map " .. i, "win", TODAY + i, 10)
 			end
-			-- 5 top rows, a blank row and the map header leave 3 rows: 2 maps and the fold.
-			local rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 10)
+			-- 6 top rows, a blank row and the map header leave 3 rows: 2 maps and the fold.
+			local rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 11)
 			assert.are.equal(4, #rows.maps)
 			assert.are.equal("...and 4 more maps", rows.maps[4].label)
 			assert.is_true(rows.maps[4].fold)
 
-			rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 12)
+			rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 13)
 			assert.are.equal(6, #rows.maps)
 			assert.are.equal("...and 2 more maps", rows.maps[6].label)
 
-			rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 13)
+			rows = Summary.Rows(Summary.Data(ctx(matches), DATE), 14)
 			assert.are.equal(7, #rows.maps)
 			assert.is_nil(rows.maps[7].fold)
 		end)
@@ -297,6 +310,20 @@ describe("Summary", function()
 			assert.truthy(text:find("All time", 1, true))
 			assert.truthy(text:find("Warsong Gulch", 1, true))
 			assert.truthy(text:find("40%", 1, true))
+			assert.truthy(text:find("Honor now: -", 1, true))
+			assert.are.same({}, game.errors)
+		end)
+
+		it("draws the honor total read through Tracker.ReadHonor", function()
+			start(store(fixture()))
+			ns.Tracker = {
+				ReadHonor = function()
+					return 16412
+				end,
+			}
+			ns.Window.Show()
+			ns.Window.Select("summary")
+			assert.truthy(shown():find("Honor now: 16412", 1, true))
 			assert.are.same({}, game.errors)
 		end)
 

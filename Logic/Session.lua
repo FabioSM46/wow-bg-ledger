@@ -23,13 +23,13 @@
 -- untrusted input: a field of the wrong type is read as missing, and a missing value is
 -- stored as nil, never as 0.
 --
--- The match record (schema v1):
+-- The match record (schema v3; v1 and v2 had no score.honorGained):
 --   {
 --     map, instanceId, faction,
 --     startedAt, endedAt, duration,            -- seconds
 --     result, winnerRaw,                       -- Logic/Result.lua
---     honorBefore, honorAfter,
---     score = { killingBlows, honorableKills, deaths },
+--     honorBefore, honorAfter,                 -- the honor currency, a raw fallback (D11)
+--     score = { killingBlows, honorableKills, deaths, honorGained },
 --   }
 local _, ns = ...
 
@@ -86,6 +86,7 @@ local function copyScore(score)
 		killingBlows = number(score.killingBlows),
 		honorableKills = number(score.honorableKills),
 		deaths = number(score.deaths),
+		honorGained = number(score.honorGained),
 	}
 end
 

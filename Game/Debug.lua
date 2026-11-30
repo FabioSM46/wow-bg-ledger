@@ -175,7 +175,7 @@ local function present(fn)
 	return type(fn) == "function" and "present" or "n/a"
 end
 
-local SCORE_FIELDS = { "name", "guid", "killingBlows", "honorableKills", "deaths" }
+local SCORE_FIELDS = { "name", "guid", "killingBlows", "honorableKills", "deaths", "honorGained" }
 
 -- The scoreboard section of the dump: which readers exist, row 1 as each reader reports it
 -- (the only other player's row ever printed), and how the tracker finds the own row.
@@ -228,12 +228,13 @@ local function dumpScoreboard()
 	if score ~= nil then
 		out(
 			string.format(
-				"scoreboard: own row %d of %d found by %s (%s): %s, row guid %s",
+				"scoreboard: own row %d of %d found by %s (%s): %s, honor %s, row guid %s",
 				index,
 				rows,
 				tostring(source),
 				tostring(method),
 				join(3, score.killingBlows, score.honorableKills, score.deaths),
+				format(score.honorGained),
 				format(guid)
 			)
 		)

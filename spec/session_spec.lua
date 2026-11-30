@@ -347,6 +347,21 @@ describe("Session", function()
 			assert.are.equal(500, store.matches[1].honorBefore)
 		end)
 
+		it("stores the scoreboard honor with the score line", function()
+			Session.OnEnterBattleground(store, enter())
+			local raw = { killingBlows = 11, honorableKills = 38, deaths = 5, honorGained = 400 }
+			Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000, score = raw })
+			assert.are.same(raw, store.matches[1].score)
+			assert.are_not.equal(raw, store.matches[1].score)
+		end)
+
+		it("stores no scoreboard honor that is not a number", function()
+			Session.OnEnterBattleground(store, enter())
+			local raw = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = "400" }
+			Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000, score = raw })
+			assert.is_nil(store.matches[1].score.honorGained)
+		end)
+
 		it("copies only the numeric score fields", function()
 			Session.OnEnterBattleground(store, enter())
 			local raw = { killingBlows = 2, honorableKills = "x", extra = 1 }

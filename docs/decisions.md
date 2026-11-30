@@ -37,6 +37,8 @@ on their own, and a setting can exclude them from the winrate.
 
 ## D6 — Honor is read from the currency
 
+Superseded by D11.
+
 On WoW Forever honor is a currency. The honor earned in a match is the difference of that
 currency before and after the match.
 
@@ -71,3 +73,22 @@ axis of thin textures and three labels (min, mid, max from `ChartData.Scale`), `
 hover, colours from `ns.Colors`. It draws only the rows `Logic/ChartData.lua` builds and knows
 nothing about matches. This follows D7 and the "No UI library" rule of `AGENTS.md`; lines
 (`CreateLine`, v0.3) are added to the same module when they are needed.
+
+## D11 — Honor comes from the game
+
+Supersedes D6. The addon never computes an honor number the game already reports: the currency
+difference of D6 can disagree with the game, for example when a mark turn-in quest between two
+matches changes the currency.
+
+- **Per match**, the honor is the scoreboard's own Honor value for the player's row, stored as
+  `score.honorGained` (`C_PvP.GetScoreInfo(i).honorGained`, or the fifth return of
+  `GetBattlefieldScore(i)` when only that reader exists). A missing or non-numeric value stays
+  `nil`, never `0`. Schema v3 records it; older matches keep no value, since their scoreboard is
+  gone.
+- `honorBefore` and `honorAfter`, the currency before and after the match, stay recorded as raw
+  facts and are only the fallback: `Stats.MatchHonor` uses `score.honorGained` when it is a
+  number and the currency difference (`Stats.HonorDelta`) otherwise. Every view (History,
+  Summary, Charts, `/bgl`) shows `Stats.MatchHonor`, so they all agree.
+- **The total** shown as "Honor now" (`/bgl`, the Summary tab) is the game's currency value
+  (1792, read by `Tracker.ReadHonor`), never a sum computed by the addon; `-` when the game
+  reports none. The per-period "honor" sums are still sums of the per-match values.

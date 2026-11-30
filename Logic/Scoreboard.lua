@@ -4,7 +4,8 @@
 -- reads every row through whichever scoreboard API the client has and hands them here as
 -- plain tables:
 --
---   row = { name = <string?>, guid = <string?>, killingBlows, honorableKills, deaths }
+--   row = { name = <string?>, guid = <string?>, killingBlows, honorableKills, deaths,
+--           honorGained = <number?> }
 --   me  = { name = <string>, realm = <string?>, guid = <string?> }
 --
 -- The shape the WoW Forever client reports is not known yet (issue #39), so a row is
@@ -115,8 +116,11 @@ local function number(value)
 	return nil
 end
 
--- The score line of a row as { killingBlows, honorableKills, deaths }, or nil unless all
--- three are numbers: a match is recorded without a scoreboard line, never a half-read one.
+-- The score line of a row as { killingBlows, honorableKills, deaths, honorGained }, or nil
+-- unless the first three are numbers: a match is recorded without a scoreboard line, never
+-- a half-read one. honorGained is the scoreboard's own Honor column for the row (D11); it
+-- is carried only when it is a number and stays nil otherwise, never 0, and it does not
+-- decide whether the row has a score line.
 function Scoreboard.Score(row)
 	if type(row) ~= "table" then
 		return nil
@@ -126,5 +130,10 @@ function Scoreboard.Score(row)
 	if killingBlows == nil or honorableKills == nil or deaths == nil then
 		return nil
 	end
-	return { killingBlows = killingBlows, honorableKills = honorableKills, deaths = deaths }
+	return {
+		killingBlows = killingBlows,
+		honorableKills = honorableKills,
+		deaths = deaths,
+		honorGained = number(row.honorGained),
+	}
 end

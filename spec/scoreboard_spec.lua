@@ -131,6 +131,30 @@ describe("Scoreboard", function()
 			)
 		end)
 
+		it("carries the scoreboard honor when it is a number", function()
+			assert.are.same(
+				{ killingBlows = 11, honorableKills = 38, deaths = 5, honorGained = 400 },
+				Scoreboard.Score({ killingBlows = 11, honorableKills = 38, deaths = 5, honorGained = 400 })
+			)
+			assert.are.equal(
+				0,
+				Scoreboard.Score({ killingBlows = 0, honorableKills = 0, deaths = 0, honorGained = 0 }).honorGained
+			)
+		end)
+
+		it("leaves a missing or non-numeric scoreboard honor nil, never 0, and keeps the line", function()
+			for _, honor in ipairs({ "400", 0 / 0, true }) do
+				local score =
+					Scoreboard.Score({ killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = honor })
+				assert.are.same({ killingBlows = 1, honorableKills = 2, deaths = 3 }, score)
+			end
+			assert.is_nil(Scoreboard.Score({ killingBlows = 1, honorableKills = 2, deaths = 3 }).honorGained)
+		end)
+
+		it("is nil without the three columns, whatever the scoreboard honor", function()
+			assert.is_nil(Scoreboard.Score({ killingBlows = 1, deaths = 3, honorGained = 400 }))
+		end)
+
 		it("is nil when any column is missing or not a number", function()
 			assert.is_nil(Scoreboard.Score({ killingBlows = 1, honorableKills = nil, deaths = 0 }))
 			assert.is_nil(Scoreboard.Score({ killingBlows = "1", honorableKills = 2, deaths = 0 }))

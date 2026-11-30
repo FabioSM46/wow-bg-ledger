@@ -70,6 +70,14 @@ describe("History", function()
 			}, row)
 		end)
 
+		it("shows the scoreboard honor ahead of the currency delta", function()
+			local row = History.FormatRow(
+				full({ score = { killingBlows = 4, honorableKills = 12, deaths = 0, honorGained = 400 } }),
+				fakeDate
+			)
+			assert.are.equal("400", row.honor)
+		end)
+
 		it("shows - for every missing value, never 0", function()
 			local row = History.FormatRow({}, fakeDate)
 			for _, key in ipairs({ "date", "map", "result", "duration", "honor", "kb", "hk", "deaths" }) do
@@ -84,7 +92,7 @@ describe("History", function()
 				fakeDate
 			)
 			assert.are.equal("-", row.duration)
-			assert.are.equal("-", row.honor) -- a negative delta is unknown (Stats.HonorDelta)
+			assert.are.equal("-", row.honor) -- a negative delta is unknown (Stats.MatchHonor)
 			assert.are.equal("-", row.kb)
 			assert.are.equal("-", row.hk)
 			assert.are.equal("-", row.deaths)

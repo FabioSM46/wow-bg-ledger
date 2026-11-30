@@ -37,8 +37,8 @@ describe("Chat", function()
 
 	local COLORS = { win = "W", loss = "L", neutral = "N" }
 
-	local function format(matches, open)
-		return Chat.FormatSummary(Chat.Collect(matches, open, settings(), NOW, DATE), COLORS)
+	local function format(matches, open, honorNow)
+		return Chat.FormatSummary(Chat.Collect(matches, open, settings(), NOW, DATE, honorNow), COLORS)
 	end
 
 	before_each(function()
@@ -75,7 +75,28 @@ describe("Chat", function()
 				"Today: 2 games, winrate 100%, 80 honor, 6 marks",
 				"This week: 2 games, winrate 100%, 80 honor, 6 marks",
 				"All time: 5 games, winrate 40%, 100 honor, 8 marks",
-			}, format(matches, nil))
+				"Honor now: 16412",
+			}, format(matches, nil, 16412))
+		end)
+
+		it("sums the scoreboard honor of each match, the currency delta only as a fallback", function()
+			local scored = match("Warsong Gulch", "win", TODAY + 10, 500)
+			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 400 }
+			local lines = format({ scored, match("Arathi Basin", "loss", TODAY + 20, 30) }, nil)
+			assert.truthy(lines[1]:find(", 430 honor,", 1, true))
+		end)
+
+		it("prints the honor total the game reports, or - when it reports none", function()
+			local matches = { match("Warsong Gulch", "win", TODAY + 1, 0) }
+			assert.are.equal("Honor now: 250", format(matches, nil, 250)[6])
+			for _, unknown in ipairs({ false, "250", 0 / 0, math.huge }) do
+				assert.are.equal("Honor now: -", format(matches, nil, unknown)[6])
+			end
+			assert.are.equal("Honor now: -", format(matches, nil, nil)[6])
+		end)
+
+		it("keeps the honor total out of the empty sentence", function()
+			assert.are.same({ Chat.EMPTY }, format({}, nil, 250))
 		end)
 
 		it("shows a nil winrate as -", function()
@@ -134,8 +155,9 @@ describe("Chat", function()
 		it("leaves out today and this week when the period bounds are unknown", function()
 			local data = Chat.Collect({ match("Warsong Gulch", "win", TODAY + 1, 0) }, nil, settings(), nil, nil)
 			local lines = Chat.FormatSummary(data, COLORS)
-			assert.are.equal(3, #lines)
+			assert.are.equal(4, #lines)
 			assert.truthy(lines[3]:find("^All time:"))
+			assert.are.equal("Honor now: -", lines[4])
 		end)
 
 		it("escapes a pipe in a map name", function()
@@ -209,6 +231,27 @@ describe("Chat", function()
 			game.fire("ADDON_LOADED", "BGLedger")
 			bgl("")
 			assert.truthy(game.chat[1]:find("Total: 1 game,", 1, true))
+		end)
+
+		it("prints the honor total read through Tracker.ReadHonor", function()
+			game.setGlobal("BGLedgerDB", {
+				schemaVersion = 2,
+				chars = { ["Tester-Realm"] = { matches = { match("Warsong Gulch", "win", os.time() - 60, 10) } } },
+			})
+			game.fire("ADDON_LOADED", "BGLedger")
+			ns.Tracker = {
+				ReadHonor = function()
+					return 16412
+				end,
+			}
+			bgl("")
+			assert.are.equal("Honor now: 16412", game.chat[#game.chat])
+
+			ns.Tracker.ReadHonor = function()
+				return nil
+			end
+			bgl("")
+			assert.are.equal("Honor now: -", game.chat[#game.chat])
 		end)
 
 		it("mentions the match in progress", function()

@@ -6,7 +6,8 @@
 -- the bottom create frames.
 --
 --   top     one table: the filtered total, then today / this week / all time over every
---           match (the periods are filters already, so the filter bar does not apply)
+--           match (the periods are filters already, so the filter bar does not apply),
+--           then "Honor now", the total the game reports (D11)
 --   bottom  one row per map of the filtered matches; the rows that do not fit are
 --           folded into "...and N more maps", like /bgl
 --
@@ -44,12 +45,13 @@ local function plain(text)
 	return (string.gsub(tostring(text), "|", "||"))
 end
 
--- The numbers the tab shows, from ctx (see Views/Window.lua) and dateTable =
--- date("*t", ctx.now). The total and the per-map rows are Chat.Collect over
--- ctx.filtered; today, this week and all time are Chat.Collect over ctx.matches.
--- Returns { total, byMap, today, week, allTime, filtered }: filtered is true when a
--- match filter is in use (ctx.filtered is not ctx.matches itself).
-function Summary.Data(ctx, dateTable)
+-- The numbers the tab shows, from ctx (see Views/Window.lua), dateTable =
+-- date("*t", ctx.now) and honorNow, the honor total the game reports (or nil). The total
+-- and the per-map rows are Chat.Collect over ctx.filtered; today, this week and all time
+-- are Chat.Collect over ctx.matches.
+-- Returns { total, byMap, today, week, allTime, filtered, honorNow }: filtered is true
+-- when a match filter is in use (ctx.filtered is not ctx.matches itself).
+function Summary.Data(ctx, dateTable, honorNow)
 	local matches = type(ctx.matches) == "table" and ctx.matches or {}
 	local shown = type(ctx.filtered) == "table" and ctx.filtered or matches
 	local all = Chat.Collect(matches, nil, ctx.settings, ctx.now, dateTable)
@@ -64,6 +66,7 @@ function Summary.Data(ctx, dateTable)
 		week = all.week,
 		allTime = all.total,
 		filtered = shown ~= matches,
+		honorNow = honorNow,
 	}
 end
 
@@ -103,7 +106,8 @@ end
 
 -- The rows the tab draws, from what Summary.Data returns, in at most maxRows rows (nil:
 -- no limit). Pure: returns { top = { rows }, maps = { rows } }, each row
--- { label, cells, header? }. Only maps with games are listed, as in /bgl; draws and early
+-- { label, cells, header?, wide? }. The top table ends with the "Honor now" line, a wide
+-- label with no cells. Only maps with games are listed, as in /bgl; draws and early
 -- leaves show only when not zero. When the maps do not fit, the last row that fits
 -- becomes "...and N more maps".
 function Summary.Rows(data, maxRows)
@@ -116,6 +120,7 @@ function Summary.Rows(data, maxRows)
 		top[#top + 1] = row("This week", data.week, Summary.COLUMNS)
 	end
 	top[#top + 1] = row("All time", data.allTime, Summary.COLUMNS)
+	top[#top + 1] = { label = Chat.HonorNowLine(data.honorNow), cells = {}, wide = true }
 
 	local mapRows = {}
 	for _, entry in ipairs(data.byMap or {}) do
@@ -188,7 +193,7 @@ end
 
 local function draw(entry, data)
 	entry.label:SetText(data.label)
-	entry.label:SetWidth(data.fold and Summary.LABEL_WIDTH * 2 or Summary.LABEL_WIDTH)
+	entry.label:SetWidth((data.fold or data.wide) and Summary.LABEL_WIDTH * 2 or Summary.LABEL_WIDTH)
 	Window.PaintText(entry.label, (data.header or data.fold) and "muted" or "text")
 	entry.label:Show()
 	for i, cell in ipairs(entry.cells) do
@@ -227,7 +232,8 @@ local function refresh(frame, ctx)
 		dateTable = date("*t", ctx.now)
 	end
 	local maxRows = math.floor((ctx.height or 0) / Summary.ROW_HEIGHT)
-	local rows = Summary.Rows(Summary.Data(ctx, dateTable), maxRows)
+	local honorNow = ns.Tracker and ns.Tracker.ReadHonor() or nil
+	local rows = Summary.Rows(Summary.Data(ctx, dateTable, honorNow), maxRows)
 
 	local index = 0
 	for _, data in ipairs(rows.top) do

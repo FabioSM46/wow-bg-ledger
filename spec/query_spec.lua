@@ -207,6 +207,20 @@ describe("Query", function()
 			assert.are.same({ 1, 3, 2, 4 }, ids(Query.Sort(rows, "honor", true)))
 		end)
 
+		it("sorts by the scoreboard honor ahead of the currency delta", function()
+			local rows = {
+				match({ id = 1, honorBefore = 100, honorAfter = 300 }),
+				match({
+					id = 2,
+					honorBefore = 100,
+					honorAfter = 110,
+					score = { killingBlows = 0, honorableKills = 0, deaths = 0, honorGained = 400 },
+				}),
+				match({ id = 3, honorBefore = 100, honorAfter = 150 }),
+			}
+			assert.are.same({ 2, 1, 3 }, ids(Query.Sort(rows, "honor", true)))
+		end)
+
 		local SCORE_COLUMNS = { kb = "killingBlows", hk = "honorableKills", deaths = "deaths" }
 		for column, field in pairs(SCORE_COLUMNS) do
 			it("sorts by " .. column .. " (score." .. field .. "), nil last", function()
@@ -353,21 +367,24 @@ describe("Query", function()
 		end)
 	end)
 
-	describe("HonorDelta", function()
+	describe("MatchHonor", function()
 		it("is the rule Stats uses", function()
-			assert.are.equal(Stats.HonorDelta, Query.HonorDelta)
+			assert.are.equal(Stats.MatchHonor, Query.MatchHonor)
 		end)
 
-		it("is honorAfter - honorBefore", function()
-			assert.are.equal(50, Query.HonorDelta(match({ honorBefore = 100, honorAfter = 150 })))
-			assert.are.equal(0, Query.HonorDelta(match({ honorBefore = 100, honorAfter = 100 })))
+		it("is the scoreboard honor, else honorAfter - honorBefore", function()
+			local scored = match({ honorBefore = 100, honorAfter = 150 })
+			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 120 }
+			assert.are.equal(120, Query.MatchHonor(scored))
+			assert.are.equal(50, Query.MatchHonor(match({ honorBefore = 100, honorAfter = 150 })))
+			assert.are.equal(0, Query.MatchHonor(match({ honorBefore = 100, honorAfter = 100 })))
 		end)
 
 		it("is nil for a negative delta, a missing side or a non-table", function()
-			assert.is_nil(Query.HonorDelta(match({ honorBefore = 100, honorAfter = 90 })))
-			assert.is_nil(Query.HonorDelta(match({ honorBefore = NIL })))
-			assert.is_nil(Query.HonorDelta(match({ honorAfter = "150" })))
-			assert.is_nil(Query.HonorDelta(nil))
+			assert.is_nil(Query.MatchHonor(match({ honorBefore = 100, honorAfter = 90 })))
+			assert.is_nil(Query.MatchHonor(match({ honorBefore = NIL })))
+			assert.is_nil(Query.MatchHonor(match({ honorAfter = "150" })))
+			assert.is_nil(Query.MatchHonor(nil))
 		end)
 	end)
 end)

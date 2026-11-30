@@ -2,7 +2,7 @@
 --
 -- Views layer: it reads the matches the window hands it (ctx.filtered, the filter bar's
 -- result, or every match of the character without one), sorts them through Query.Sort
--- and shows them. It computes no number: the honor delta comes from Query.HonorDelta and
+-- and shows them. It computes no number: the honor comes from Query.MatchHonor (D11) and
 -- every other value is a raw field of the record, only formatted here. The formatting,
 -- the sort toggle, the scroll clamp and the scroll-bar geometry are pure functions,
 -- tested with busted; only the frame code at the bottom touches the game.
@@ -137,7 +137,7 @@ function History.FormatRow(match, dateFn)
 		result = RESULT_LABEL[match.result] or History.MISSING,
 		resultColor = RESULT_COLOR[match.result],
 		duration = History.FormatDuration(match.duration),
-		honor = History.FormatNumber(Query.HonorDelta(match)),
+		honor = History.FormatNumber(Query.MatchHonor(match)),
 		kb = History.FormatNumber(scoreValue(match, "killingBlows")),
 		hk = History.FormatNumber(scoreValue(match, "honorableKills")),
 		deaths = History.FormatNumber(scoreValue(match, "deaths")),

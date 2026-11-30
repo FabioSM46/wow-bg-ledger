@@ -85,8 +85,59 @@ describe("Schema", function()
 		return db
 	end
 
-	it("is at version 2", function()
-		assert.are.equal(2, Schema.VERSION)
+	-- A realistic v2 store as a v2 build left it: the window moved, a few settings changed,
+	-- a third character whose matches include a draw with no scoreboard line, a negative
+	-- honor delta (a spend between the readings), honor values the game reported as
+	-- fractions and an open match with a faction already filled. No match carries
+	-- score.honorGained: v2 never stored it.
+	local function v2StoreWithHistory()
+		local db = v2Store()
+		db.settings.marks = { win = 4, draw = 2, loss = 1, left = 0 }
+		db.chars["Rexxar"] = {
+			matches = {
+				{
+					map = "Warsong Gulch",
+					faction = "Horde",
+					startedAt = 1767225600,
+					endedAt = 1767226500,
+					duration = 900,
+					result = "loss",
+					winnerRaw = 1,
+					honorBefore = 15230,
+					honorAfter = 15580,
+					score = { killingBlows = 11, honorableKills = 38, deaths = 5 },
+				},
+				{
+					map = "Arathi Basin",
+					faction = "Horde",
+					startedAt = 1767227000,
+					endedAt = 1767228800,
+					duration = 1800,
+					result = "draw",
+					winnerRaw = 255,
+					honorBefore = 15580,
+					honorAfter = 15500,
+				},
+				{
+					map = "Alterac Valley",
+					faction = "Horde",
+					startedAt = 1767229000,
+					endedAt = 1767232600,
+					duration = 3600,
+					result = "win",
+					winnerRaw = 0,
+					honorBefore = 15500,
+					honorAfter = 16412.5,
+					score = { killingBlows = 0, honorableKills = 0, deaths = 0 },
+				},
+			},
+			open = { map = "Warsong Gulch", faction = "Horde", startedAt = 1767233000, honorBefore = 16412.5 },
+		}
+		return db
+	end
+
+	it("is at version 3", function()
+		assert.are.equal(3, Schema.VERSION)
 	end)
 
 	it("lists the window tabs in display order", function()
@@ -94,9 +145,9 @@ describe("Schema", function()
 	end)
 
 	describe("Defaults", function()
-		it("returns the v2 shape", function()
+		it("returns the v3 shape", function()
 			assert.are.same({
-				schemaVersion = 2,
+				schemaVersion = 3,
 				settings = {
 					marks = { win = 3, draw = 1, loss = 1, left = 0 },
 					winrateCountsDrawsAndLeaves = true,
@@ -135,13 +186,13 @@ describe("Schema", function()
 	end)
 
 	describe("Migrate", function()
-		it("turns nil into a v2 store", function()
+		it("turns nil into a v3 store", function()
 			local db, problem = Schema.Migrate(nil)
 			assert.is_nil(problem)
 			assert.are.same(Schema.Defaults(), db)
 		end)
 
-		it("turns an empty table into a v2 store, in place", function()
+		it("turns an empty table into a v3 store, in place", function()
 			local saved = {}
 			local db, problem = Schema.Migrate(saved)
 			assert.is_nil(problem)
@@ -161,12 +212,12 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(2, db.schemaVersion)
+				assert.are.equal(3, db.schemaVersion)
 				assert.are.same(WINDOW_DEFAULTS, db.settings.window)
 
 				-- Every field but the new one and the version is deeply equal to the v1 store.
 				local expected = v1Store()
-				expected.schemaVersion = 2
+				expected.schemaVersion = 3
 				expected.settings.window = WINDOW_DEFAULTS
 				assert.are.same(expected, db)
 
@@ -208,8 +259,54 @@ describe("Schema", function()
 			end)
 		end)
 
-		it("leaves a v2 store identical", function()
-			local saved = v2Store()
+		describe("from v2 to v3", function()
+			it("moves only the version and keeps every match, open match and setting", function()
+				local saved = v2StoreWithHistory()
+				local matchesBefore, openBefore = {}, {}
+				for key, char in pairs(saved.chars) do
+					matchesBefore[key] = char.matches
+					openBefore[key] = char.open
+				end
+
+				local db, problem = Schema.Migrate(saved)
+				assert.is_nil(problem)
+				assert.are.equal(saved, db)
+				assert.are.equal(3, db.schemaVersion)
+
+				-- Everything but the version is deeply equal to the v2 store.
+				local expected = v2StoreWithHistory()
+				expected.schemaVersion = 3
+				assert.are.same(expected, db)
+
+				-- The tables themselves are the same: nothing was rebuilt or copied.
+				for key, matches in pairs(matchesBefore) do
+					assert.are.equal(matches, db.chars[key].matches)
+					assert.are.equal(openBefore[key], db.chars[key].open)
+				end
+			end)
+
+			it("invents no scoreboard honor for an old match", function()
+				local db = Schema.Migrate(v2StoreWithHistory())
+				for _, char in pairs(db.chars) do
+					for _, match in ipairs(char.matches) do
+						if match.score ~= nil then
+							assert.is_nil(match.score.honorGained)
+						end
+					end
+				end
+			end)
+
+			it("runs the v3 step without changing anything", function()
+				local saved = v2StoreWithHistory()
+				Schema.migrations[3](saved)
+				assert.are.same(v2StoreWithHistory(), saved)
+			end)
+		end)
+
+		it("leaves a v3 store identical", function()
+			local saved = v2StoreWithHistory()
+			saved.schemaVersion = 3
+			saved.chars["Rexxar"].matches[1].score.honorGained = 350
 			local before = helper.copy(saved)
 			local db, problem = Schema.Migrate(saved)
 			assert.is_nil(problem)
@@ -285,22 +382,22 @@ describe("Schema", function()
 		it("runs every step of the chain from the stored version", function()
 			assert.are.equal(Schema.VERSION, #Schema.migrations)
 			local ran = {}
-			Schema.VERSION = 4
-			Schema.migrations[3] = function(db)
-				ran[#ran + 1] = 3
-				assert.are.equal(2, db.schemaVersion)
-				assert.is_table(db.settings.window)
-				db.three = true
-			end
+			Schema.VERSION = 5
 			Schema.migrations[4] = function(db)
 				ran[#ran + 1] = 4
 				assert.are.equal(3, db.schemaVersion)
+				assert.is_table(db.settings.window)
+				db.four = true
+			end
+			Schema.migrations[5] = function(db)
+				ran[#ran + 1] = 5
+				assert.are.equal(4, db.schemaVersion)
 			end
 			local db, problem = Schema.Migrate(v1Store())
 			assert.is_nil(problem)
-			assert.are.same({ 3, 4 }, ran)
-			assert.are.equal(4, db.schemaVersion)
-			assert.is_true(db.three)
+			assert.are.same({ 4, 5 }, ran)
+			assert.are.equal(5, db.schemaVersion)
+			assert.is_true(db.four)
 			assert.are.same(v1Store().chars, db.chars)
 		end)
 	end)
