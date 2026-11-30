@@ -13,6 +13,9 @@ ns.skippedEvents = {}
 
 -- Registers handler(event, ...) for a game event. Several handlers can share an event;
 -- they run in registration order, with the event's arguments as the game reports them.
+-- A handler that raises is reported through the game's error handler and does not stop
+-- the handlers after it: an error in one path (debug output, say) must never keep the
+-- tracker from seeing the event.
 -- The client raises on an event it does not know; that must not stop the file loading,
 -- so the event is skipped and listed in ns.skippedEvents. Returns false when skipped.
 function ns.On(event, handler)
@@ -35,7 +38,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	end
 	-- The count is read once: a handler registered during dispatch runs from the next event.
 	for i = 1, #list do
-		list[i](event, ...)
+		local ok, err = pcall(list[i], event, ...)
+		if not ok and type(geterrorhandler) == "function" then
+			pcall(geterrorhandler(), err)
+		end
 	end
 end)
 
