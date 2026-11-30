@@ -242,8 +242,13 @@ describe("Goals", function()
 				)
 			)
 			local saved = game.global("BGLedgerDB")
-			assert.are.equal(6, saved.schemaVersion)
-			assert.are.same(v5Store().chars, saved.chars)
+			assert.are.equal(7, saved.schemaVersion)
+			-- The v7 step adds an empty turnins array to each character; the matches are kept.
+			local expected = v5Store().chars
+			for _, char in pairs(expected) do
+				char.turnins = {}
+			end
+			assert.are.same(expected, saved.chars)
 		end)
 
 		it("sets every goal in the saved variables and prints it", function()

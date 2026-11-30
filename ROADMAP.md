@@ -145,20 +145,13 @@ WoW has no built-in chart widget, so the addon draws its own:
   disconnect right at the end) is continued by the next match on the same map, which then
   overwrites it. How often does that happen in practice? (Back-to-back matches whose end was
   seen are recorded separately, checked 95 s apart.)
-- Mark turn-ins (issue #69 depends on these; probe with `/bgl debug dump` and a turn-in with
-  `/bgl debug` on, issue #68): turning in 3 marks reportedly gives 75 honor and 100 reputation
-  with the battleground's faction.
-  - Are the mark item IDs 20560 (Alterac Valley), 20558 (Warsong Gulch) and 20559 (Arathi
-    Basin), and which item is the Darkspear Islands mark, if there is one?
-  - Which reputation API answers (`C_Reputation.GetFactionDataByID` or
-    `GetFactionInfoByID`), what are the faction IDs (730, 729, 890, 889, 509, 510 expected) and
-    which faction is the Darkspear Islands one?
-  - Does `QUEST_TURNED_IN` fire, with which arguments (quest ID, XP, money), and are the mark
-    count and the honor already updated when it fires, or only at a later `BAG_UPDATE_DELAYED`
-    / `CURRENCY_DISPLAY_UPDATE`? Does `CHAT_MSG_COMBAT_FACTION_CHANGE` name the faction and
-    the amount?
 
 Answered in game (see "Verified in game" above): there is no usable instance ID in
 `GetBattlefieldStatus`, honor is currency 1792, `CreateLine` is supported, `0` = Horde, and the
 own scoreboard row is identified by its GUID, and the scoreboard's Honor column equals the
-currency difference for the match (D11).
+currency difference for the match (D11). Mark turn-ins (issues #68, #76): the marks are bag
+items 20560, 20558 and 20559 (no Darkspear Islands mark or faction on this client),
+`C_Reputation.GetFactionDataByID` answers for 730, 729, 890, 889, 509 and 510, and one turn-in
+fires `QUEST_COMPLETE`, then the honor `CURRENCY_DISPLAY_UPDATE`, then `QUEST_TURNED_IN` (quest
+ID first, marks already gone), then the reputation update; the addon records it from readings
+taken on `QUEST_COMPLETE` and shortly after `QUEST_TURNED_IN` (issue #69).
