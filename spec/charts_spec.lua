@@ -184,6 +184,206 @@ describe("Charts", function()
 		end)
 	end)
 
+	-- With width 300, height 122 and labelWidth 34 the plot is x 40, y 4, 260 wide and 100 high:
+	-- its base line is at y 104.
+	local PLOT_OPTS = { labelWidth = 34 }
+	local PLOT_HEIGHT = 122
+
+	local function points(...)
+		local out = {}
+		for i, y in ipairs({ ... }) do
+			out[i] = { x = i, y = y ~= false and y or nil, tooltip = { "p" .. i } }
+		end
+		return out
+	end
+
+	describe("LineLayout", function()
+		it("places points across the plot and joins them with segments", function()
+			local layout = Charts.LineLayout(
+				{ { key = "a", color = "win", points = points(0, 5, 10) } },
+				scale(10),
+				WIDTH,
+				PLOT_HEIGHT,
+				PLOT_OPTS
+			)
+			assert.are.same({ x = 40, y = 4, width = 260, height = 100 }, layout.plot)
+			local series = layout.series[1]
+			assert.are.equal("a", series.key)
+			assert.are.equal("win", series.color)
+			assert.are.same({ x = 40, y = 104, tooltip = { "p1" } }, series.dots[1])
+			assert.are.same({ x = 170, y = 54, tooltip = { "p2" } }, series.dots[2])
+			assert.are.same({ x = 300, y = 4, tooltip = { "p3" } }, series.dots[3])
+			assert.are.same({
+				{ x1 = 40, y1 = 104, x2 = 170, y2 = 54 },
+				{ x1 = 170, y1 = 54, x2 = 300, y2 = 4 },
+			}, series.segments)
+			assert.are.equal(104 + Charts.AXIS_HEIGHT, layout.height)
+		end)
+
+		it("breaks the line at a nil value", function()
+			local layout =
+				Charts.LineLayout({ { points = points(1, false, 3) } }, scale(4), WIDTH, PLOT_HEIGHT, PLOT_OPTS)
+			assert.are.equal(2, #layout.series[1].dots)
+			assert.are.same({}, layout.series[1].segments)
+			layout =
+				Charts.LineLayout({ { points = points(1, 2, false, 3, 4) } }, scale(4), WIDTH, PLOT_HEIGHT, PLOT_OPTS)
+			assert.are.equal(4, #layout.series[1].dots)
+			assert.are.equal(2, #layout.series[1].segments)
+			assert.are.equal(layout.series[1].dots[3].x, layout.series[1].segments[2].x1)
+		end)
+
+		it("puts a single point in the middle, with no segment", function()
+			local layout = Charts.LineLayout({ { points = points(2) } }, scale(4), WIDTH, PLOT_HEIGHT, PLOT_OPTS)
+			assert.are.same({ x = 170, y = 54, tooltip = { "p1" } }, layout.series[1].dots[1])
+			assert.are.same({}, layout.series[1].segments)
+			assert.are.same({ { text = "", x = 170, index = 1 } }, layout.axis.x.labels)
+		end)
+
+		it("clamps values outside the scale to the plot", function()
+			local layout = Charts.LineLayout({ { points = points(20, -5) } }, scale(10), WIDTH, PLOT_HEIGHT, PLOT_OPTS)
+			assert.are.equal(4, layout.series[1].dots[1].y)
+			assert.are.equal(104, layout.series[1].dots[2].y)
+		end)
+
+		it("uses each point's x, or its place in the list when x is missing", function()
+			local layout = Charts.LineLayout(
+				{ { points = { { x = 1, y = 1 }, { x = 3, y = 1 } } }, { points = { { y = 1 }, { y = 1 } } } },
+				scale(1),
+				WIDTH,
+				PLOT_HEIGHT,
+				PLOT_OPTS
+			)
+			assert.are.equal(300, layout.series[1].dots[2].x)
+			assert.are.equal(170, layout.series[2].dots[2].x)
+		end)
+
+		it("labels the x axis at the first, middle and last position only", function()
+			local labels = { "d1", "d2", "d3", "d4", "d5" }
+			local layout = Charts.LineLayout(
+				{ { points = points(1, 2, 3, 4, 5) } },
+				scale(5),
+				WIDTH,
+				PLOT_HEIGHT,
+				{ labelWidth = 34, labels = labels }
+			)
+			assert.are.same({
+				{ text = "d1", x = 40, index = 1 },
+				{ text = "d3", x = 170, index = 3 },
+				{ text = "d5", x = 300, index = 5 },
+			}, layout.axis.x.labels)
+			assert.are.equal(104, layout.axis.x.y)
+			layout = Charts.LineLayout(
+				{ { points = { { y = 1, label = "mon" }, { y = 2, label = "tue" } } } },
+				scale(2),
+				WIDTH,
+				PLOT_HEIGHT,
+				PLOT_OPTS
+			)
+			assert.are.same(
+				{ { text = "mon", x = 40, index = 1 }, { text = "tue", x = 300, index = 2 } },
+				layout.axis.x.labels
+			)
+		end)
+
+		it("labels the y axis min, mid and max, in percent for ratios", function()
+			local layout = Charts.LineLayout({}, scale(1), WIDTH, PLOT_HEIGHT, { labelWidth = 34, ratio = true })
+			assert.are.same({
+				{ text = "0%", y = 104 },
+				{ text = "50%", y = 54 },
+				{ text = "100%", y = 4 },
+			}, layout.axis.y)
+		end)
+
+		it("paints an unknown series colour neutral and survives broken input", function()
+			local layout = Charts.LineLayout({ "junk", { color = "bogus", points = points(1) } }, "broken", nil, nil)
+			assert.are.equal(1, #layout.series)
+			assert.are.equal("neutral", layout.series[1].color)
+			-- No usable scale: every value on the base line.
+			assert.are.equal(layout.plot.y + layout.plot.height, layout.series[1].dots[1].y)
+			layout = Charts.LineLayout(nil, nil, nil, nil)
+			assert.are.same({}, layout.series)
+			assert.are.same({}, layout.axis.x.labels)
+		end)
+	end)
+
+	describe("ColumnLayout", function()
+		it("stacks segments from the base line up, one column per row", function()
+			local layout = Charts.ColumnLayout({
+				{
+					label = "d1",
+					segments = { { key = "win", value = 3 }, { key = "loss", value = 2 } },
+					tooltip = { "d1" },
+				},
+				{ label = "d2", segments = { { key = "win", value = 8 }, { key = "loss", value = 8 } } },
+				{ label = "d3", value = nil },
+				{ label = "d4", value = 5 },
+			}, scale(10), WIDTH, PLOT_HEIGHT, { labelWidth = 34, color = "win" })
+			assert.are.equal(4, #layout.columns)
+			local first = layout.columns[1]
+			assert.are.equal(41, first.x)
+			assert.are.equal(63, first.width)
+			assert.are.same({ x = 40, width = 65 }, first.slot)
+			assert.are.same({ "d1" }, first.tooltip)
+			assert.are.same(
+				{ { key = "win", y = 74, height = 30 }, { key = "loss", y = 54, height = 20 } },
+				first.segments
+			)
+			-- A stack never runs past the plot's top.
+			assert.are.same(
+				{ { key = "win", y = 24, height = 80 }, { key = "loss", y = 4, height = 20 } },
+				layout.columns[2].segments
+			)
+			assert.is_true(layout.columns[3].empty)
+			assert.are.same({}, layout.columns[3].segments)
+			assert.are.same({ { key = "win", y = 54, height = 50 } }, layout.columns[4].segments)
+			assert.are.equal(106, layout.columns[2].x)
+		end)
+
+		it("labels the x axis with the first, middle and last column", function()
+			local rows = {}
+			for i = 1, 4 do
+				rows[i] = { label = "d" .. i, value = i }
+			end
+			local layout = Charts.ColumnLayout(rows, scale(4), WIDTH, PLOT_HEIGHT, PLOT_OPTS)
+			assert.are.same({
+				{ text = "d1", x = 72.5, index = 1 },
+				{ text = "d2", x = 137.5, index = 2 },
+				{ text = "d4", x = 267.5, index = 4 },
+			}, layout.axis.x.labels)
+			assert.is_nil(layout.axis.right)
+			assert.is_nil(layout.overlay)
+		end)
+
+		it("draws an overlay line through the column centres on its own axis", function()
+			local layout = Charts.ColumnLayout({ { value = 1 }, { value = 2 } }, scale(2), WIDTH, PLOT_HEIGHT, {
+				labelWidth = 34,
+				overlay = { key = "honor", points = { { x = 1, y = 100 }, { x = 2, y = 200, tooltip = { "200" } } } },
+			})
+			-- Room for the right axis: 300 - 40 - (40 + 6) = 214, two slots of 107.
+			assert.are.equal(214, layout.plot.width)
+			local overlay = layout.overlay
+			assert.are.equal("honor", overlay.key)
+			assert.are.equal(Charts.OVERLAY_COLOR, overlay.color)
+			assert.are.same({ x = 93.5, y = 54, tooltip = nil }, overlay.dots[1])
+			assert.are.same({ x = 200.5, y = 4, tooltip = { "200" } }, overlay.dots[2])
+			assert.are.equal(1, #overlay.segments)
+			assert.are.same({ "0", "100", "200" }, {
+				layout.axis.right[1].text,
+				layout.axis.right[2].text,
+				layout.axis.right[3].text,
+			})
+		end)
+
+		it("survives no rows and broken input", function()
+			local layout = Charts.ColumnLayout(nil, nil, nil, nil)
+			assert.are.same({}, layout.columns)
+			assert.are.same({}, layout.axis.x.labels)
+			layout = Charts.ColumnLayout({ "junk", { value = 3 } }, { min = 0 }, WIDTH, PLOT_HEIGHT, PLOT_OPTS)
+			assert.are.equal(1, #layout.columns)
+			assert.are.equal(0, layout.columns[1].segments[1].height)
+		end)
+	end)
+
 	describe("drawing", function()
 		local parent
 
@@ -373,12 +573,173 @@ describe("Charts", function()
 			assert.is_true(chart.frame.shown)
 		end)
 
+		-- Gives every frame made from here on a CreateLine, as the WoW Forever client does; the
+		-- lines are regions of kind "Line" that record their end points and colour.
+		local function withLines()
+			local create = game.global("CreateFrame")
+			game.setGlobal("CreateFrame", function(...)
+				local frame = create(...)
+				function frame:CreateLine()
+					local line = self:CreateTexture()
+					line.kind = "Line"
+					line.SetStartPoint = function(region, _, _, x, y)
+						region.start = { x, y }
+					end
+					line.SetEndPoint = function(region, _, _, x, y)
+						region.finish = { x, y }
+					end
+					return line
+				end
+				return frame
+			end)
+		end
+
+		local function shownLines(frame, key)
+			local r, g, b = ns.ColorRGBA(key)
+			local out = {}
+			for _, region in ipairs(frame.regions) do
+				local c = region.color
+				if region.kind == "Line" and region.shown and c[1] == r and c[2] == g and c[3] == b then
+					out[#out + 1] = region
+				end
+			end
+			return out
+		end
+
+		local function shownHits(chart)
+			local out = {}
+			for _, hit in ipairs(chart.pools.hits) do
+				if hit.shown then
+					out[#out + 1] = hit
+				end
+			end
+			return out
+		end
+
+		local SERIES = {
+			{ key = "rate", color = "win", points = points(1, 2, false, 3, 4) },
+		}
+
+		it("draws a line with CreateLine segments, a dot per value and the axes", function()
+			withLines()
+			local chart = Charts.Line(
+				parent,
+				SERIES,
+				{ width = WIDTH, height = PLOT_HEIGHT, labels = { "a", "b", "c", "d", "e" } }
+			)
+			assert.is_true(chart.frame.shown)
+			local lines = shownLines(chart.frame, "win")
+			assert.are.equal(2, #lines)
+			assert.are.same(
+				{ chart.layout.series[1].segments[1].x1, -chart.layout.series[1].segments[1].y1 },
+				lines[1].start
+			)
+			-- Four dots, one per number.
+			assert.are.equal(4, #painted(chart.frame, "win"))
+			assert.are.equal(4, #shownHits(chart))
+			local texts = shownTexts(chart.frame)
+			for _, text in ipairs({ "0", "2.5", "5", "a", "c", "e" }) do
+				assert.is_true(contains(texts, text), text)
+			end
+			assert.is_false(contains(texts, "b"))
+		end)
+
+		it("draws only the dots without CreateLine", function()
+			local chart
+			assert.has_no.errors(function()
+				chart = Charts.Line(parent, SERIES, { width = WIDTH, height = PLOT_HEIGHT })
+			end)
+			assert.are.equal(0, #chart.pools.lines)
+			assert.are.equal(4, #painted(chart.frame, "win"))
+		end)
+
+		it("shows a point's tooltip on hover and hides it on leave", function()
+			local chart = Charts.Line(parent, SERIES, { width = WIDTH, height = PLOT_HEIGHT })
+			local hit = shownHits(chart)[2]
+			hit.scripts.OnEnter(hit)
+			assert.is_true(tooltip.shown)
+			assert.are.equal(hit, tooltip.owner)
+			assert.are.same({ "p2" }, tooltip.lines)
+			hit.scripts.OnLeave(hit)
+			assert.is_false(tooltip.shown)
+		end)
+
+		it("reuses lines, dots and hover areas on Update and hides the extra ones", function()
+			withLines()
+			local chart = Charts.Line(parent, SERIES, { width = WIDTH, height = PLOT_HEIGHT })
+			local frames, regions = #game.frames, #chart.frame.regions
+			chart:Update({ { color = "win", points = points(1, 2) } })
+			assert.are.equal(frames, #game.frames)
+			assert.are.equal(regions, #chart.frame.regions)
+			assert.are.equal(1, #shownLines(chart.frame, "win"))
+			assert.are.equal(2, #painted(chart.frame, "win"))
+			assert.are.equal(2, #shownHits(chart))
+			assert.is_nil(chart.pools.hits[3].lines)
+			chart:Update(SERIES)
+			assert.are.equal(frames, #game.frames)
+			assert.are.equal(regions, #chart.frame.regions)
+			assert.are.equal(2, #shownLines(chart.frame, "win"))
+		end)
+
+		it("draws stacked columns coloured by key, with a tooltip per column", function()
+			local chart = Charts.Columns(parent, {
+				{
+					label = "d1",
+					segments = { { key = "win", value = 3 }, { key = "loss", value = 1 } },
+					tooltip = { "d1", "3-1" },
+				},
+				{ label = "d2", segments = { { key = "neutral", value = 2 } }, tooltip = { "d2" } },
+			}, { width = WIDTH, height = PLOT_HEIGHT })
+			assert.are.equal(1, #painted(chart.frame, "win"))
+			assert.are.equal(1, #painted(chart.frame, "loss"))
+			assert.are.equal(1, #painted(chart.frame, "neutral"))
+			-- Largest total 4 -> axis max 5.
+			assert.is_true(contains(shownTexts(chart.frame), "5"))
+			local hit = shownHits(chart)[1]
+			hit.scripts.OnEnter(hit)
+			assert.are.same({ "d1", "3-1" }, tooltip.lines)
+			hit.scripts.OnLeave(hit)
+			assert.is_false(tooltip.shown)
+		end)
+
+		it("draws single-value columns and an overlay line through the same line code", function()
+			withLines()
+			local chart = Charts.Columns(parent, { { label = "d1", value = 2 }, { label = "d2", value = 3 } }, {
+				width = WIDTH,
+				height = PLOT_HEIGHT,
+				color = "neutral",
+				overlay = { color = "win", points = { { x = 1, y = 10 }, { x = 2, y = 30, tooltip = { "30" } } } },
+			})
+			assert.are.equal(2, #painted(chart.frame, "neutral"))
+			assert.are.equal(1, #shownLines(chart.frame, "win"))
+			-- Two column areas and two dot areas.
+			assert.are.equal(4, #shownHits(chart))
+			local texts = shownTexts(chart.frame)
+			assert.is_true(contains(texts, "50"))
+			chart:Update({ { label = "d1", value = 2 } }, { width = WIDTH, height = PLOT_HEIGHT })
+			assert.are.equal(0, #shownLines(chart.frame, "win"))
+			assert.is_false(contains(shownTexts(chart.frame), "50"))
+		end)
+
+		it("hides a line chart and its tooltip, and shows it again", function()
+			local chart = Charts.Line(parent, SERIES, { width = WIDTH, height = PLOT_HEIGHT })
+			local hit = shownHits(chart)[1]
+			hit.scripts.OnEnter(hit)
+			chart:Hide()
+			assert.is_false(chart.frame.shown)
+			assert.is_false(tooltip.shown)
+			chart:Show()
+			assert.is_true(chart.frame.shown)
+		end)
+
 		it("creates no global", function()
 			local before = {}
 			for k in pairs(_G) do
 				before[k] = true
 			end
 			Charts.Stacked(parent, {}, nil)
+			Charts.Line(parent, SERIES, nil)
+			Charts.Columns(parent, {}, { overlay = { points = {} } })
 			for k in pairs(_G) do
 				assert.is_true(before[k] == true, tostring(k))
 			end
