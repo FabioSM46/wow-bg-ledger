@@ -1,4 +1,5 @@
--- Logic/ChartData.lua — per-map chart series, axis scale and tooltip lines.
+-- Logic/ChartData.lua — per-map chart series, axis scale and tooltip lines (also used per
+-- trends bucket, with the bucket as the summary).
 --
 -- Pure layer: no WoW API, no frame, no global. The input is the output of
 -- Stats.ByMap(matches, settings), a dense array of { map, summary } with
@@ -159,4 +160,19 @@ function ChartData.Scale(values, opts)
 		end
 	end
 	return { min = 0, max = max, mid = max / 2 }
+end
+
+-- The tooltip lines of one point of a line that is not a map row (the rolling winrate, a
+-- running total): { title, "<name>: <value>" }. With ratio the value is a percentage
+-- ("55.0%"); a value that is not a finite number reads "no data".
+function ChartData.PointTooltip(title, name, value, ratio)
+	local text
+	if not isNumber(value) then
+		text = "no data"
+	elseif ratio then
+		text = string.format("%.1f%%", value * 100)
+	else
+		text = exact(value)
+	end
+	return { tostring(title), tostring(name) .. ": " .. text }
 end

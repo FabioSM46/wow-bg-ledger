@@ -68,7 +68,7 @@ describe("Window", function()
 	end
 
 	-- A tab whose build and refresh count their calls.
-	local function spyTab(key)
+	local function spyTab(key, opts)
 		local spy = { builds = 0, refreshes = 0 }
 		Window.RegisterTab(key, function(frame, ctx)
 			spy.builds = spy.builds + 1
@@ -78,7 +78,7 @@ describe("Window", function()
 			spy.refreshes = spy.refreshes + 1
 			spy.frame = frame
 			spy.ctx = ctx
-		end)
+		end, opts)
 		return spy
 	end
 
@@ -229,6 +229,21 @@ describe("Window", function()
 				assert.is_true(found, key)
 			end
 			assert.are.equal("BG Ledger", labels[1])
+		end)
+
+		it("lays out the four tab buttons inside the window's width", function()
+			start(store({}))
+			assert.are.same({ "history", "summary", "charts", "trends" }, Window.TABS)
+			assert.are.equal("Trends", Window.LABELS.trends)
+			local right = Window.PADDING + #Window.TABS * (Window.TAB_WIDTH + 4) - 4
+			assert.is_true(right <= Window.WIDTH - Window.PADDING)
+		end)
+
+		it("reads a saved trends tab back as the selected tab", function()
+			local db = store({ match("Warsong Gulch", "win") })
+			db.settings = { window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "trends" } }
+			start(db)
+			assert.are.equal("trends", Window.Selected())
 		end)
 
 		it("refuses a tab that is not one of Schema.VALID_TABS", function()
@@ -389,6 +404,24 @@ describe("Window", function()
 
 			Window.SetMatchFilter(nil)
 			assert.are.equal(2, #history.ctx.filtered)
+		end)
+
+		it("leaves an empty filter to a tab that picks its own matches", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			local trends = spyTab("trends", { ownMatches = true })
+			Window.SetMatchFilter(function()
+				return {}
+			end)
+			Window.Show()
+			Window.Select("trends")
+			assert.is_true(trends.frame:IsShown())
+			assert.are.same({}, trends.ctx.filtered)
+			assert.are.equal(1, #trends.ctx.matches)
+			assert.falsy(visibleText():find(Window.NO_MATCH, 1, true))
+
+			-- Registered again without the option, the shell's sentence is back.
+			spyTab("trends")
+			assert.truthy(visibleText():find(Window.NO_MATCH, 1, true))
 		end)
 
 		it("does not recurse when the filter bar or a tab refreshes the window itself", function()

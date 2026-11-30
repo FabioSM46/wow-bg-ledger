@@ -245,4 +245,24 @@ describe("ChartData", function()
 			assert.are.same({ min = 0, max = 1, mid = 0.5 }, ChartData.Scale(values, { ratio = true }))
 		end)
 	end)
+
+	describe("PointTooltip", function()
+		it("titles the point and shows its value", function()
+			assert.are.same(
+				{ "11-30", "Honor in the period: 1234" },
+				ChartData.PointTooltip("11-30", "Honor in the period", 1234)
+			)
+			assert.are.same({ "11-30", "Marks: 2.5" }, ChartData.PointTooltip("11-30", "Marks", 2.5))
+		end)
+
+		it("shows a ratio as a percentage", function()
+			assert.are.same({ "11-30", "Last 20: 55.0%" }, ChartData.PointTooltip("11-30", "Last 20", 0.55, true))
+		end)
+
+		it("reads no data for a value that is not a finite number", function()
+			assert.are.same({ "11-30", "Last 20: no data" }, ChartData.PointTooltip("11-30", "Last 20", nil, true))
+			assert.are.same({ "11-30", "Honor: no data" }, ChartData.PointTooltip("11-30", "Honor", 0 / 0))
+			assert.are.same({ "11-30", "Honor: no data" }, ChartData.PointTooltip("11-30", "Honor", math.huge))
+		end)
+	end)
 end)

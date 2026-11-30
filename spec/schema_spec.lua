@@ -142,7 +142,7 @@ describe("Schema", function()
 	end)
 
 	it("lists the window tabs in display order", function()
-		assert.are.same({ "history", "summary", "charts" }, Schema.VALID_TABS)
+		assert.are.same({ "history", "summary", "charts", "trends" }, Schema.VALID_TABS)
 	end)
 
 	describe("Defaults", function()
