@@ -13,14 +13,16 @@
 -- API for the tab and filter files (each adds only its own file, loaded after this one):
 --
 --   Window.RegisterTab(key, build, refresh, opts)
---       key is one of Window.TABS ("history", "summary", "charts", "trends"). build(frame, ctx) runs
---       once, the first time the tab is shown with data; refresh(frame, ctx) runs every
---       time the window refreshes while that tab is shown with data. frame is the tab's
+--       key is one of Window.TABS ("history", "summary", "charts", "trends", "goals").
+--       build(frame, ctx) runs once, the first time the tab is shown with data;
+--       refresh(frame, ctx) runs every time the window refreshes while that tab is shown
+--       with data. frame is the tab's
 --       content frame (Window.ContentSize() wide and high), shown only while the tab is
 --       selected and there is something to show. Either function may be nil. A second
 --       registration of the same key replaces the first. Returns false for an unknown key.
 --       opts (optional): { ownMatches = true } for a tab that picks its own matches from
---       ctx.matches (the Trends tab, with its own period): the shell does not replace it
+--       ctx.matches (the Trends tab, with its own period; the Goals tab, whose paces ignore
+--       the filter bar): the shell does not replace it
 --       with "No match for these filters." and leaves that state to the tab.
 --
 --   Window.RegisterFilterBar(build, refresh)
@@ -75,7 +77,7 @@ assert(ns.Colors, "Views/Colors.lua must be loaded before Views/Window.lua")
 assert(ns.Slash, "Game/Slash.lua must be loaded before Views/Window.lua")
 
 Window.TABS = Schema.VALID_TABS
-Window.LABELS = { history = "History", summary = "Summary", charts = "Charts", trends = "Trends" }
+Window.LABELS = { history = "History", summary = "Summary", charts = "Charts", trends = "Trends", goals = "Goals" }
 
 Window.WIDTH = 600
 Window.HEIGHT = 420

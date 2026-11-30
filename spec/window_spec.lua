@@ -233,10 +233,11 @@ describe("Window", function()
 			assert.are.equal("BG Ledger: Character", labels[1])
 		end)
 
-		it("lays out the four tab buttons inside the window's width", function()
+		it("lays out the five tab buttons inside the window's width", function()
 			start(store({}))
-			assert.are.same({ "history", "summary", "charts", "trends" }, Window.TABS)
+			assert.are.same({ "history", "summary", "charts", "trends", "goals" }, Window.TABS)
 			assert.are.equal("Trends", Window.LABELS.trends)
+			assert.are.equal("Goals", Window.LABELS.goals)
 			local right = Window.PADDING + #Window.TABS * (Window.TAB_WIDTH + 4) - 4
 			assert.is_true(right <= Window.WIDTH - Window.PADDING)
 		end)
@@ -588,8 +589,9 @@ describe("Window", function()
 				end
 			end
 
+			-- The last tab selected is the one the scope change refreshes.
 			Window.SetScope("character")
-			assert.are.equal(1, #spies.trends.ctx.matches)
+			assert.are.equal(1, #spies[Window.Selected()].ctx.matches)
 			assert.are.same({}, game.errors)
 		end)
 
