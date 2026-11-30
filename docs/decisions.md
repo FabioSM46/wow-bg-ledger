@@ -98,6 +98,7 @@ matches changes the currency.
   it counts only the battleground's bonus honor (result and objectives) and leaves out the honor
   from honorable kills, which the currency difference includes. If so, a match recorded after
   D11 shows less honor than the currency difference for the same match would have shown. This
-  is intentional: the number shown is the game's own number. Whether the WoW Forever column
-  includes honorable-kill honor is still to be checked in game, by comparing the column with
-  `honorAfter - honorBefore` for the same match (both stay recorded).
+  is intentional: the number shown is the game's own number. Checked in game on WoW Forever: for
+  an Alterac Valley match with 25 honorable kills the column read 278 and the currency went from
+  10934 to 11212, a difference of 278, so on this client the column includes honorable-kill
+  honor and both measures agree.
