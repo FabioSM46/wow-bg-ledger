@@ -1,0 +1,381 @@
+local helper = require("spec.helper")
+
+describe("Projection", function()
+	local Projection
+
+	before_each(function()
+		Projection =
+			helper.load({ "Logic/Result.lua", "Logic/Stats.lua", "Logic/Form.lua", "Logic/Projection.lua" }).Projection
+	end)
+
+	local DAY = 86400
+	local NOW = 100 * DAY
+
+	-- Synthetic faction IDs: the specs need keys, not the game's real ones.
+	local FACTION = 9001
+	local OTHER = 9002
+
+	-- Stands for nil in the overrides of match(): pairs never sees a nil value.
+	local NIL = {}
+
+	-- A match that ended at endedAt, lasted 600 s and earned honor (scoreboard value), with
+	-- overrides.
+	local function match(endedAt, honor, fields)
+		local m = {
+			map = "Warsong Gulch",
+			startedAt = endedAt - 600,
+			endedAt = endedAt,
+			duration = 600,
+			faction = "Horde",
+			result = "win",
+			honorBefore = 0,
+			honorAfter = 0,
+			score = { honorGained = honor },
+		}
+		for k, v in pairs(fields or {}) do
+			if v == NIL then
+				m[k] = nil
+			else
+				m[k] = v
+			end
+		end
+		return m
+	end
+
+	-- count matches, one an hour back from NOW, each earning honor (a number or a function
+	-- of the index, 1 = oldest).
+	local function series(count, honor)
+		local list = {}
+		for i = 1, count do
+			local h = type(honor) == "function" and honor(i) or honor
+			list[i] = match(NOW - (count - i + 1) * 3600, h)
+		end
+		return list
+	end
+
+	describe("HonorPace", function()
+		it("gives no pace with fewer than three matches, but keeps the basis", function()
+			local pace = Projection.HonorPace(series(2, 100))
+			assert.is_nil(pace.perMatch)
+			assert.is_nil(pace.perHour)
+			assert.are.same({ kind = "lastN", n = 20, matches = 2, seconds = 1200 }, pace.basis)
+		end)
+
+		it("gives no pace for no matches or a non-table argument", function()
+			assert.is_nil(Projection.HonorPace({}).perMatch)
+			assert.is_nil(Projection.HonorPace(nil).perMatch)
+			assert.are.equal(0, Projection.HonorPace("x").basis.matches)
+		end)
+
+		it("averages honor per match and per hour over the last n matches", function()
+			local pace = Projection.HonorPace(series(3, 100))
+			assert.are.equal(100, pace.perMatch)
+			-- 300 honor over 1800 s of play is 600 an hour.
+			assert.are.equal(600, pace.perHour)
+			assert.are.same({ kind = "lastN", n = 20, matches = 3, seconds = 1800 }, pace.basis)
+		end)
+
+		it("reads only the last n matches, newest by time, whatever the input order", function()
+			-- 25 matches: the oldest 5 earn 1000, the newest 20 earn 100.
+			local list = series(25, function(i)
+				return i <= 5 and 1000 or 100
+			end)
+			local reversed = {}
+			for i = #list, 1, -1 do
+				reversed[#reversed + 1] = list[i]
+			end
+			local pace = Projection.HonorPace(reversed)
+			assert.are.equal(100, pace.perMatch)
+			assert.are.equal(20, pace.basis.matches)
+
+			local five = Projection.HonorPace(list, { n = 5 })
+			assert.are.equal(100, five.perMatch)
+			assert.are.same({ kind = "lastN", n = 5, matches = 5, seconds = 3000 }, five.basis)
+		end)
+
+		it("skips matches without known honor or without one of the four results", function()
+			local list = series(3, 90)
+			list[#list + 1] = match(NOW - 10, nil, { honorAfter = NIL })
+			list[#list + 1] = match(NOW - 5, 5000, { result = "unknown" })
+			local pace = Projection.HonorPace(list)
+			assert.are.equal(90, pace.perMatch)
+			assert.are.equal(3, pace.basis.matches)
+		end)
+
+		it("falls back to the currency difference when the scoreboard honor is missing", function()
+			local list = series(2, 60)
+			list[3] = match(NOW - 1, nil, { score = NIL, honorBefore = 1000, honorAfter = 1060 })
+			assert.are.equal(60, Projection.HonorPace(list).perMatch)
+		end)
+
+		it("computes the hourly pace only over matches with a known duration", function()
+			local list = series(3, 100)
+			list[4] = match(NOW - 1, 400, { duration = NIL, startedAt = NIL })
+			local pace = Projection.HonorPace(list)
+			assert.are.equal(175, pace.perMatch)
+			assert.are.equal(600, pace.perHour)
+			assert.are.equal(1800, pace.basis.seconds)
+		end)
+
+		it("uses endedAt - startedAt when the duration is missing", function()
+			local list = series(3, 100)
+			for _, m in ipairs(list) do
+				m.duration = nil
+				m.startedAt = m.endedAt - 1200
+			end
+			assert.are.equal(300, Projection.HonorPace(list).perHour)
+		end)
+
+		it("gives no hourly pace with fewer than three timed matches", function()
+			local list = series(3, 100)
+			list[1].duration, list[1].startedAt = nil, nil
+			local pace = Projection.HonorPace(list)
+			assert.are.equal(100, pace.perMatch)
+			assert.is_nil(pace.perHour)
+		end)
+
+		it("reads the last d days before now when asked", function()
+			-- Three recent matches at 200, three from ten days ago at 50.
+			local list = series(3, 200)
+			for i = 1, 3 do
+				list[#list + 1] = match(NOW - 10 * DAY - i, 50)
+			end
+			local recent = Projection.HonorPace(list, { kind = "days", now = NOW })
+			assert.are.equal(200, recent.perMatch)
+			assert.are.same({ kind = "days", days = 7, matches = 3, seconds = 1800 }, recent.basis)
+
+			local longer = Projection.HonorPace(list, { kind = "days", days = 30, now = NOW })
+			assert.are.equal(125, longer.perMatch)
+			assert.are.equal(30, longer.basis.days)
+
+			-- The last 20 matches reach back past the window.
+			assert.are.equal(125, Projection.HonorPace(list).perMatch)
+		end)
+
+		it("gives no days pace without now", function()
+			local pace = Projection.HonorPace(series(5, 100), { kind = "days" })
+			assert.is_nil(pace.perMatch)
+			assert.are.equal(0, pace.basis.matches)
+		end)
+
+		it("falls back to the defaults for unusable options", function()
+			local pace = Projection.HonorPace(series(3, 100), { kind = "weeks", n = -1 })
+			assert.are.equal("lastN", pace.basis.kind)
+			assert.are.equal(20, pace.basis.n)
+		end)
+
+		it("does not modify the matches", function()
+			local list = series(4, 100)
+			local before = helper.copy(list)
+			Projection.HonorPace(list, { kind = "days", now = NOW })
+			assert.are.same(before, list)
+		end)
+	end)
+
+	describe("ReputationPace", function()
+		local function withReputation(list, values)
+			for i, value in ipairs(values) do
+				if value ~= false then
+					list[i].reputation = { [FACTION] = value }
+				end
+			end
+			return list
+		end
+
+		it("averages the faction's reputation over the matches that carry it", function()
+			local list = withReputation(series(5, 100), { 30, false, 60, false, 90 })
+			list[2].reputation = { [OTHER] = 500 }
+			local pace = Projection.ReputationPace(list, FACTION)
+			assert.are.equal(60, pace.perMatch)
+			assert.are.same({ kind = "lastN", n = 20, matches = 3, seconds = 0 }, pace.basis)
+		end)
+
+		it("gives no pace with fewer than three matches for that faction", function()
+			local list = withReputation(series(5, 100), { 30, false, 60, false, false })
+			local pace = Projection.ReputationPace(list, FACTION)
+			assert.is_nil(pace.perMatch)
+			assert.are.equal(2, pace.basis.matches)
+			assert.is_nil(Projection.ReputationPace(list, nil).perMatch)
+		end)
+
+		it("takes the last n matches that carry the faction", function()
+			local list = withReputation(series(6, 100), { 1000, 10, false, 20, false, 30 })
+			local pace = Projection.ReputationPace(list, FACTION, { n = 3 })
+			assert.are.equal(20, pace.perMatch)
+			assert.are.equal(3, pace.basis.matches)
+		end)
+
+		it("reads the last d days before now when asked", function()
+			local list = withReputation(series(3, 100), { 10, 20, 30 })
+			for i = 1, 3 do
+				list[#list + 1] = match(NOW - 9 * DAY - i, 100, { reputation = { [FACTION] = 400 } })
+			end
+			local pace = Projection.ReputationPace(list, FACTION, { kind = "days", days = 7, now = NOW })
+			assert.are.equal(20, pace.perMatch)
+			assert.are.same({ kind = "days", days = 7, matches = 3, seconds = 0 }, pace.basis)
+		end)
+
+		it("keeps a zero or negative pace", function()
+			assert.are.equal(0, Projection.ReputationPace(withReputation(series(3, 0), { 0, 0, 0 }), FACTION).perMatch)
+			assert.are.equal(
+				-20,
+				Projection.ReputationPace(withReputation(series(3, 0), { -10, -20, -30 }), FACTION).perMatch
+			)
+		end)
+	end)
+
+	describe("MatchesPerDay", function()
+		it("counts the matches a day over the last d days", function()
+			local pace = Projection.MatchesPerDay(series(14, 100), NOW, 7)
+			assert.are.equal(2, pace.perDay)
+			assert.are.same({ kind = "days", days = 7, matches = 14, seconds = 0 }, pace.basis)
+		end)
+
+		it("gives nothing without enough matches or without now", function()
+			assert.is_nil(Projection.MatchesPerDay(series(2, 100), NOW).perDay)
+			assert.is_nil(Projection.MatchesPerDay(series(5, 100), nil).perDay)
+			assert.are.equal(7, Projection.MatchesPerDay({}, NOW).basis.days)
+		end)
+	end)
+
+	describe("Remaining", function()
+		it("gives what is left to the target", function()
+			assert.are.equal(250, Projection.Remaining(750, 1000))
+		end)
+
+		it("gives zero when the target is already met", function()
+			assert.are.equal(0, Projection.Remaining(1000, 1000))
+			assert.are.equal(0, Projection.Remaining(1200, 1000))
+		end)
+
+		it("gives nil when either side is unknown", function()
+			assert.is_nil(Projection.Remaining(nil, 1000))
+			assert.is_nil(Projection.Remaining(100, nil))
+			assert.is_nil(Projection.Remaining("100", 1000))
+			assert.is_nil(Projection.Remaining(0 / 0, 1000))
+		end)
+	end)
+
+	describe("Estimate", function()
+		local basis = { kind = "lastN", n = 20, matches = 20, seconds = 12000 }
+
+		it("rounds the matches up and keeps hours and days exact", function()
+			local estimate = Projection.Estimate(1000, { perMatch = 300, perHour = 400, basis = basis }, 2, NOW)
+			assert.are.equal(4, estimate.matches)
+			assert.are.equal(2.5, estimate.hours)
+			assert.are.equal(2, estimate.days)
+			assert.are.equal(NOW + 2 * DAY, estimate.date)
+			assert.are.equal(basis, estimate.basis)
+		end)
+
+		it("gives exact matches when the pace divides the remaining", function()
+			assert.are.equal(5, Projection.Estimate(1000, { perMatch = 200 }).matches)
+		end)
+
+		it("gives zero when the goal is met", function()
+			local estimate = Projection.Estimate(0, { perMatch = 100, perHour = 600, basis = basis }, 3, NOW)
+			assert.are.same({ matches = 0, hours = 0, days = 0, date = NOW, basis = basis }, estimate)
+		end)
+
+		it("gives nil fields for a zero or negative pace", function()
+			for _, perMatch in ipairs({ 0, -5 }) do
+				local estimate =
+					Projection.Estimate(100, { perMatch = perMatch, perHour = perMatch, basis = basis }, 2, NOW)
+				assert.is_nil(estimate.matches)
+				assert.is_nil(estimate.hours)
+				assert.is_nil(estimate.days)
+				assert.is_nil(estimate.date)
+				assert.are.equal(basis, estimate.basis)
+			end
+		end)
+
+		it("gives nil fields for missing inputs", function()
+			local pace = { perMatch = 100, perHour = 600, basis = basis }
+			assert.is_nil(Projection.Estimate(nil, pace, 2, NOW).matches)
+			assert.is_nil(Projection.Estimate(-1, pace, 2, NOW).matches)
+			assert.are.same({}, Projection.Estimate(100, nil, 2, NOW))
+
+			local noRate = Projection.Estimate(100, pace, nil, NOW)
+			assert.are.equal(1, noRate.matches)
+			assert.is_nil(noRate.days)
+			assert.is_nil(noRate.date)
+			assert.is_nil(Projection.Estimate(100, pace, 0, NOW).days)
+
+			local noNow = Projection.Estimate(100, pace, 2)
+			assert.are.equal(0.5, noNow.days)
+			assert.is_nil(noNow.date)
+
+			local noHourly = Projection.Estimate(100, { perMatch = 100, basis = basis }, 2, NOW)
+			assert.is_nil(noHourly.hours)
+			assert.are.equal(1, noHourly.matches)
+		end)
+
+		it("estimates from a pace computed from matches", function()
+			local list = series(3, 100)
+			local pace = Projection.HonorPace(list)
+			local estimate = Projection.Estimate(Projection.Remaining(750, 1000), pace, 2, NOW)
+			assert.are.equal(3, estimate.matches)
+			assert.are.equal(250 / 600, estimate.hours)
+			assert.are.equal(1.5, estimate.days)
+			assert.are.equal("lastN", estimate.basis.kind)
+		end)
+	end)
+
+	describe("NextStanding", function()
+		it("gives the reputation left to the next standing and to Exalted", function()
+			-- Friendly (5): 3000 .. 9000.
+			local standing = Projection.NextStanding(5000, 3000, 9000, 5)
+			assert.are.same({
+				toNext = 4000,
+				nextReaction = 6,
+				toExalted = 37000,
+				exalted = false,
+				current = 2000,
+				span = 6000,
+			}, standing)
+		end)
+
+		it("starts the next standing's count once a threshold is crossed", function()
+			-- Just below Honored, then just past it: the game moves the range with the standing.
+			local below = Projection.NextStanding(8999, 3000, 9000, 5)
+			assert.are.equal(1, below.toNext)
+			assert.are.equal(6, below.nextReaction)
+			local past = Projection.NextStanding(9001, 9000, 21000, 6)
+			assert.are.equal(11999, past.toNext)
+			assert.are.equal(7, past.nextReaction)
+			assert.are.equal(1, past.current)
+			assert.are.equal(32999, past.toExalted)
+		end)
+
+		it("gives nothing more to reach at Exalted", function()
+			local standing = Projection.NextStanding(42500, 42000, 42999, 8)
+			assert.is_nil(standing.toNext)
+			assert.is_nil(standing.nextReaction)
+			assert.are.equal(0, standing.toExalted)
+			assert.is_true(standing.exalted)
+			assert.are.equal(500, standing.current)
+		end)
+
+		it("counts from below Neutral", function()
+			-- Hostile (2): -6000 .. -3000.
+			local standing = Projection.NextStanding(-4000, -6000, -3000, 2)
+			assert.are.equal(1000, standing.toNext)
+			assert.are.equal(46000, standing.toExalted)
+		end)
+
+		it("uses the thresholds passed in", function()
+			local standing = Projection.NextStanding(50, 0, 100, 2, { 0, 100, 300 })
+			assert.are.equal(50, standing.toNext)
+			assert.are.equal(250, standing.toExalted)
+			assert.is_false(standing.exalted)
+			assert.is_true(Projection.NextStanding(300, 300, 301, 3, { 0, 100, 300 }).exalted)
+		end)
+
+		it("gives nil when an input is not a number", function()
+			assert.is_nil(Projection.NextStanding(nil, 0, 3000, 4))
+			assert.is_nil(Projection.NextStanding(100, nil, 3000, 4))
+			assert.is_nil(Projection.NextStanding(100, 0, nil, 4))
+			assert.is_nil(Projection.NextStanding(100, 0, 3000, nil))
+		end)
+	end)
+end)

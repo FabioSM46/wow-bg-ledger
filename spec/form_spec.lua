@@ -68,6 +68,20 @@ describe("Form", function()
 		return list
 	end
 
+	describe("Ordered", function()
+		it("returns the finished matches in time order, keeping the records", function()
+			local late, early, open = match("win", 3000), match("loss", 1000), match("draw", 2000)
+			open.endedAt = nil
+			local unfinished = match(nil, 500)
+			local sorted = Form.Ordered({ late, unfinished, open, early })
+			assert.are.equal(3, #sorted)
+			assert.are.equal(early, sorted[1])
+			assert.are.equal(late, sorted[2])
+			assert.are.equal(open, sorted[3])
+			assert.are.same({}, Form.Ordered(nil))
+		end)
+	end)
+
 	describe("Recent", function()
 		it("is empty without matches", function()
 			assert.are.same({}, Form.Recent({}, 10))
