@@ -61,7 +61,7 @@ The addon saves a single account-wide `BGLedgerDB` (`## SavedVariables`, not
 (`Schema.CharKey`), next to the account-wide `settings`. A client that reports no realm name
 (WoW Forever: `GetRealmName()` returns `""`, issue #37) keys the character by its name alone;
 `ns.CurrentCharKey()` in `Core.lua` is the one place that reads the name and the realm. Account-wide totals (v0.4) read every
-character from the same table, so they need no migration. The store carries `schemaVersion`;
+character from the same table through `Logic/Account.lua` (`Account.Scope`), so they need no migration. The store carries `schemaVersion`;
 `Logic/Schema.lua` holds the shape, the defaults and the migration chain.
 
 ## D10 — Own chart toolkit, no LibGraph
