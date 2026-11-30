@@ -71,6 +71,16 @@ describe("Stats", function()
 			assert.are.equal(400, Stats.MatchHonor(scored(400, { honorBefore = 500, honorAfter = 100 })))
 		end)
 
+		it("reads the currency delta of a match left early too", function()
+			-- Session.OnQueueSlotGone records a left match without a score line, so only the
+			-- delta exists; should a scoreboard honor ever be present, the delta still wins.
+			assert.are.equal(0, Stats.MatchHonor(match({ result = "left", honorAfter = 100, score = NIL })))
+			assert.are.equal(
+				0,
+				Stats.MatchHonor(scored(400, { result = "left", honorBefore = 1000, honorAfter = 1000 }))
+			)
+		end)
+
 		it("is nil when neither is known", function()
 			assert.is_nil(Stats.MatchHonor(match({ honorAfter = NIL })))
 			assert.is_nil(Stats.MatchHonor(match({ honorBefore = 500, honorAfter = 100 })))

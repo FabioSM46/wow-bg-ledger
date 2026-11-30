@@ -98,15 +98,21 @@ scoreboard value is the fallback.
   gone.
 - `Stats.MatchHonor` uses the currency difference when it is known (both readings are numbers
   and the difference is not negative) and `score.honorGained` when it is a number otherwise, for
-  a match without a usable currency reading (a currency missing on the client, a spend or a
-  reset between the two readings); `nil` when neither is known. Both raw values stay recorded,
+  a match without a usable currency reading (a currency missing on the client, or a
+  net-negative difference: a reset, or a spend larger than the honor earned, between the two
+  readings); `nil` when neither is known. Accepted residue: a spend smaller than the honor
+  earned, inside the settle window, leaves a positive but understated difference, and that
+  difference is still preferred. A match left early is closed without a scoreboard line
+  (`Session.OnQueueSlotGone` stores no `score`), so its honor is its currency difference under
+  either order. Both raw values stay recorded,
   so the change of order needed no migration: only the derived value changed. Every view
   (History, Summary, Charts, `/bgl`, trends, records, projections) shows `Stats.MatchHonor`, so
   they all agree.
 - **The total** shown as "Honor now" (`/bgl`, the Summary tab) is the game's currency value
   (1792, read by `Tracker.ReadHonor`), never a sum computed by the addon; `-` when the game
   reports none. The per-period "honor" sums are still sums of the per-match values.
-- **What a match's honor means.** The scoreboard column is what the game credits to the match.
+- **What a match's honor means.** The scoreboard column was first taken to be what the game
+  credits to the match.
   One possibility was that a client's column counts only the battleground's bonus honor (result
   and objectives) and leaves out honorable-kill honor, which the currency difference includes;
   a match recorded after D11 would then show less honor than the currency difference. Checked
