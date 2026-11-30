@@ -16,8 +16,18 @@ describe("/bgl debug", function()
 	}
 	local game, ns
 	local API = {
+		"C_Container",
 		"C_CurrencyInfo",
+		"C_Item",
 		"C_PvP",
+		"C_Reputation",
+		"GetContainerItemLink",
+		"GetContainerNumSlots",
+		"GetFactionInfo",
+		"GetFactionInfoByID",
+		"GetItemCount",
+		"GetItemInfo",
+		"GetNumFactions",
 		"GetBattlefieldInstanceRunTime",
 		"GetBattlefieldScore",
 		"GetBattlefieldStatus",
@@ -408,6 +418,215 @@ describe("/bgl debug", function()
 				chatContains("own row not found among 0 rows (C_PvP.GetScoreInfo n/a, GetBattlefieldScore n/a)")
 			)
 			assert.is_false(chatContains("GetBattlefieldScore(1)"))
+		end)
+	end)
+
+	describe("turn-in events", function()
+		local function installTurnInApis()
+			game.setGlobal("GetItemCount", function(id)
+				return id == 20560 and 3 or 0
+			end)
+			game.setGlobal("C_CurrencyInfo", {
+				GetCurrencyInfo = function(id)
+					return id == 1792 and { name = "Honor Points", quantity = 1075 } or nil
+				end,
+			})
+		end
+
+		it("print nothing while debug is off and do not read the game", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			local read = false
+			game.setGlobal("GetItemCount", function()
+				read = true
+			end)
+			for _, event in ipairs(ns.Debug.TURN_IN_EVENTS) do
+				game.fire(event, 1)
+			end
+			assert.are.equal(0, #game.chat)
+			assert.is_false(read)
+		end)
+
+		it("print one line each with the arguments, and the marks and honor at a quest turn-in", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("debug")
+			installTurnInApis()
+			game.fire("QUEST_TURNED_IN", 8371, 0, 0)
+			game.fire("CHAT_MSG_COMBAT_FACTION_CHANGE", "Reputation with Frostwolf Clan increased by 100.")
+			game.fire("UPDATE_FACTION")
+			game.fire("BAG_UPDATE_DELAYED")
+			game.fire("QUEST_COMPLETE")
+			assert.are.equal(2 + #ns.Debug.TURN_IN_EVENTS, #game.chat)
+			assert.truthy(
+				game.chat[3]:find("QUEST_TURNED_IN [8371, 0, 0] marks 20560=3, 20558=0, 20559=0; honor 1075", 1, true)
+			)
+			assert.truthy(
+				game.chat[4]:find('CHAT_MSG_COMBAT_FACTION_CHANGE ["Reputation with Frostwolf Clan increased', 1, true)
+			)
+			assert.truthy(game.chat[5]:find("UPDATE_FACTION []", 1, true))
+			assert.falsy(game.chat[5]:find("winner=", 1, true))
+		end)
+
+		it("print n/a for missing readers and error for raising ones, without raising", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("debug")
+			game.setGlobal("GetItemCount", function()
+				error("boom")
+			end)
+			assert.has_no.errors(function()
+				game.fire("QUEST_TURNED_IN", 8371)
+			end)
+			assert.truthy(chatContains("marks 20560=error, 20558=error, 20559=error; honor nil"))
+		end)
+	end)
+
+	describe("dump of marks and factions", function()
+		it("prints n/a for every missing API", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			assert.has_no.errors(function()
+				bgl("debug dump")
+			end)
+			assert.truthy(chatContains("mark: 20560 name n/a count n/a"))
+			assert.truthy(chatContains("marks: bag scan n/a (no container API)"))
+			assert.truthy(chatContains("faction: 730 C_Reputation n/a, GetFactionInfoByID n/a"))
+			assert.truthy(chatContains("faction: reputation list n/a"))
+		end)
+
+		it("prints error for APIs that raise and never raises itself", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			local function boom()
+				error("boom")
+			end
+			for _, name in ipairs({ "GetItemCount", "GetItemInfo", "GetFactionInfoByID", "GetNumFactions" }) do
+				game.setGlobal(name, boom)
+			end
+			game.setGlobal("C_Container", { GetContainerNumSlots = boom })
+			game.setGlobal("C_Reputation", { GetFactionDataByID = boom })
+			assert.has_no.errors(function()
+				bgl("debug dump")
+			end)
+			assert.truthy(chatContains("mark: 20558 name error count error"))
+			assert.truthy(chatContains("marks: bag scan via C_Container, 0 slots, 0 other marks"))
+			assert.truthy(chatContains("faction: 889 C_Reputation error, GetFactionInfoByID error"))
+			assert.truthy(chatContains("faction: reputation list error"))
+		end)
+
+		it("reads the modern APIs and finds other marks and battleground factions", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			local names = { [20560] = "Alterac Valley Mark of Honor", [99001] = "Example Mark of Honor" }
+			game.setGlobal("C_Item", {
+				GetItemNameByID = function(id)
+					return names[id]
+				end,
+				GetItemCount = function(id)
+					return id == 99001 and 2 or 0
+				end,
+			})
+			local bags = {
+				[0] = { { itemID = 20560, hyperlink = "|Hitem:20560|h[Alterac Valley Mark of Honor]|h" }, {} },
+				[1] = { { itemID = 99001 }, { itemID = 4540, hyperlink = "|Hitem:4540|h[Tough Hunk of Bread]|h" } },
+			}
+			game.setGlobal("C_Container", {
+				GetContainerNumSlots = function(bag)
+					return bags[bag] and #bags[bag] or 0
+				end,
+				GetContainerItemInfo = function(bag, slot)
+					local info = bags[bag][slot]
+					return info.itemID and info or nil
+				end,
+			})
+			local list = {
+				{ name = "Alliance Forces", isHeader = true },
+				{ name = "Stormpike Guard", factionID = 730, reaction = 5, currentStanding = 3100 },
+				{ name = "Example Islands Expedition", factionID = 99002, reaction = 4, currentStanding = 100 },
+				{ name = "Cities", isHeader = true },
+				{ name = "Stormwind", factionID = 72, reaction = 6, currentStanding = 9000 },
+			}
+			game.setGlobal("C_Reputation", {
+				GetFactionDataByID = function(id)
+					if id == 730 then
+						return {
+							name = "Stormpike Guard",
+							reaction = 5,
+							currentStanding = 3100,
+							currentReactionThreshold = 3000,
+							nextReactionThreshold = 9000,
+						}
+					end
+				end,
+				GetNumFactions = function()
+					return #list
+				end,
+				GetFactionDataByIndex = function(i)
+					return list[i]
+				end,
+			})
+			bgl("debug dump")
+			assert.truthy(chatContains('mark: 20560 "Alterac Valley Mark of Honor" count 0'))
+			assert.truthy(chatContains("mark: 20558 name nil count 0"))
+			assert.truthy(chatContains('mark: 99001 "Example Mark of Honor" count 2 (bag scan)'))
+			assert.truthy(chatContains("marks: bag scan via C_Container, 4 slots, 1 other marks"))
+			assert.is_false(chatContains("Bread"))
+			assert.truthy(
+				chatContains('faction: 730 C_Reputation "Stormpike Guard" reaction 5 standing 3100 (3000-9000)')
+			)
+			assert.truthy(chatContains("faction: 729 C_Reputation nil, GetFactionInfoByID n/a"))
+			assert.truthy(
+				chatContains('faction: list 3 "Example Islands Expedition" id 99002 under "Alliance Forces" (4, 100)')
+			)
+			assert.is_false(chatContains("Stormwind"))
+			assert.truthy(chatContains("faction: reputation list via C_Reputation, 5 entries, 1 other matches"))
+		end)
+
+		it("falls back to the legacy APIs", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.setGlobal("GetItemInfo", function(id)
+				return id == 20558 and "Warsong Gulch Mark of Honor" or nil
+			end)
+			game.setGlobal("GetItemCount", function()
+				return 1
+			end)
+			game.setGlobal("GetContainerNumSlots", function(bag)
+				return bag == 0 and 1 or 0
+			end)
+			game.setGlobal("GetContainerItemLink", function()
+				return "|cffffffff|Hitem:99003::::|h[Other Mark of Honor]|h|r"
+			end)
+			game.setGlobal("GetFactionInfoByID", function(id)
+				return "Faction " .. id, "description", 4, 0, 3000, 250
+			end)
+			game.setGlobal("GetNumFactions", function()
+				return 3
+			end)
+			game.setGlobal("GetFactionInfo", function(i)
+				if i == 1 then
+					return "Horde Forces", "", 4, 0, 0, 0, false, false, true
+				elseif i == 2 then
+					-- An older signature with no factionID: the candidate is excluded by name.
+					return "Faction 510", "", 4, 0, 3000, 250, false, false, false, false
+				end
+				return "Example Outriders",
+					"",
+					5,
+					3000,
+					9000,
+					4000,
+					false,
+					false,
+					false,
+					false,
+					true,
+					false,
+					true,
+					99004
+			end)
+			bgl("debug dump")
+			assert.truthy(chatContains('mark: 20558 "Warsong Gulch Mark of Honor" count 1'))
+			assert.truthy(chatContains('mark: 99003 "Other Mark of Honor" count 1 (bag scan)'))
+			assert.truthy(chatContains("marks: bag scan via GetContainerNumSlots, 1 slots, 1 other marks"))
+			assert.truthy(chatContains('faction: 510 GetFactionInfoByID ("Faction 510", 4, 0, 3000, 250)'))
+			assert.truthy(chatContains('faction: list 3 "Example Outriders" id 99004 under "Horde Forces" (5, 4000)'))
+			assert.truthy(chatContains("faction: reputation list via GetNumFactions, 3 entries, 1 other matches"))
+			assert.is_false(chatContains("faction: list 2"))
 		end)
 	end)
 end)

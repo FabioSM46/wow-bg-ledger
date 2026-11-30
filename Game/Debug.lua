@@ -2,11 +2,13 @@
 --
 -- Game integration layer, diagnostics only: the one place where the addon prints what
 -- the game reports (AGENTS.md, Definition of Done). It answers the open questions of
--- ROADMAP.md (draw value, instance ID, honor currency, CreateLine) in the client before
--- the tracker relies on them. It records nothing and keeps no state but the setting.
+-- ROADMAP.md (draw value, instance ID, honor currency, CreateLine, mark turn-ins) in the
+-- client before the tracker relies on them. It records nothing and keeps no state but the
+-- setting.
 --
 --   /bgl debug        toggles settings.debug; while on, every event below prints a line
---   /bgl debug dump   prints a one-shot snapshot of the values, the scoreboard and honor
+--   /bgl debug dump   prints a one-shot snapshot of the values, the scoreboard, honor, the
+--                     battleground marks in the bags and the battleground reputations
 --
 -- Every API is read through call(): a function the client lacks prints "n/a", one that
 -- raises prints "error", and nothing here can raise a Lua error into the game.
@@ -34,6 +36,28 @@ Debug.EVENTS = {
 -- the old honor points (392) and the other retail honor currency (1901) stay as
 -- fallbacks. The currency list scan below still names whichever one the client has.
 Debug.HONOR_CURRENCY_IDS = { 1792, 392, 1901 }
+
+-- The events around a quest turn-in (issue #68): logged with their arguments only, not the
+-- battlefield context. QUEST_TURNED_IN also prints the mark counts and the honor.
+Debug.TURN_IN_EVENTS = {
+	"QUEST_TURNED_IN",
+	"QUEST_COMPLETE",
+	"CHAT_MSG_COMBAT_FACTION_CHANGE",
+	"UPDATE_FACTION",
+	"BAG_UPDATE_DELAYED",
+}
+
+-- Battleground mark items: Alterac Valley, Warsong Gulch and Arathi Basin Mark of Honor.
+-- The bag scan of the dump finds any other "Mark of Honor" (a Darkspear Islands one).
+Debug.MARK_ITEM_IDS = { 20560, 20558, 20559 }
+local MARK_NAME = "mark of honor"
+
+-- Battleground factions: Stormpike Guard, Frostwolf Clan, Silverwing Sentinels, Warsong
+-- Outriders, League of Arathor, The Defilers. The reputation list scan finds the others.
+Debug.BG_FACTION_IDS = { 730, 729, 890, 889, 509, 510 }
+
+-- Bags scanned for marks: the backpack (0) and the four bag slots.
+local BAG_IDS = { 0, 1, 2, 3, 4 }
 
 -- Queue slots read when GetMaxBattlefieldID is missing.
 local DEFAULT_QUEUE_SLOTS = 3
@@ -171,6 +195,73 @@ for _, event in ipairs(Debug.EVENTS) do
 	ns.On(event, onEvent)
 end
 
+-- The first of the readers that answers with a value of the wanted type. Returns the value
+-- and the reader's label, or nil and "n/a" / "error" (error when one raised and none
+-- answered) / "nil" (one answered with nothing usable).
+local function firstAnswer(kind, readers, ...)
+	local status = "n/a"
+	for _, reader in ipairs(readers) do
+		local ok, value = call(reader.fn, ...)
+		if ok == true and type(value) == kind then
+			return value, reader.label
+		end
+		if ok == "error" then
+			status = "error"
+		elseif ok == true and status == "n/a" then
+			status = "nil"
+		end
+	end
+	return nil, status
+end
+
+local function itemApi()
+	return type(C_Item) == "table" and C_Item or {}
+end
+
+local function itemName(id)
+	local item = itemApi()
+	local name, source = firstAnswer("string", {
+		{ fn = item.GetItemNameByID, label = "C_Item" },
+		{ fn = GetItemInfo, label = "GetItemInfo" },
+	}, id)
+	return name and format(name) or "name " .. source
+end
+
+local function itemCount(id)
+	local count, source = firstAnswer("number", {
+		{ fn = GetItemCount, label = "GetItemCount" },
+		{ fn = itemApi().GetItemCount, label = "C_Item" },
+	}, id)
+	return count and tostring(count) or source
+end
+
+-- "20560=3, 20558=0, 20559=n/a": the candidate marks in the bags.
+function Debug.MarkCounts()
+	local parts = {}
+	for _, id in ipairs(Debug.MARK_ITEM_IDS) do
+		parts[#parts + 1] = id .. "=" .. itemCount(id)
+	end
+	return table.concat(parts, ", ")
+end
+
+local function onTurnInEvent(event, ...)
+	if not Debug.IsOn() then
+		return
+	end
+	local line = event .. " [" .. join(select("#", ...), ...) .. "]"
+	if event == "QUEST_TURNED_IN" then
+		local tracker = ns.Tracker
+		local readHonor = tracker and tracker.ReadHonor or nil
+		local ok, honor = call(readHonor)
+		line = line .. " marks " .. Debug.MarkCounts() .. "; honor " .. (ok == true and format(honor) or ok)
+	end
+	out(line)
+end
+
+for _, event in ipairs(Debug.TURN_IN_EVENTS) do
+	ns.On(event, onTurnInEvent)
+end
+
 local function present(fn)
 	return type(fn) == "function" and "present" or "n/a"
 end
@@ -282,6 +373,181 @@ local function dumpHonor()
 	out("honor: GetPVPLifetimeStats " .. show(GetPVPLifetimeStats))
 end
 
+-- The container API: C_Container on modern clients, the legacy globals otherwise.
+-- Returns its label, the slot counter and a reader of (itemID, link) for a slot.
+local function containerApi()
+	local container = type(C_Container) == "table" and C_Container or nil
+	if container and type(container.GetContainerNumSlots) == "function" then
+		return "C_Container",
+			container.GetContainerNumSlots,
+			function(bag, slot)
+				local ok, info = call(container.GetContainerItemInfo, bag, slot)
+				if ok == true and type(info) == "table" then
+					return info.itemID, info.hyperlink
+				end
+			end
+	end
+	if type(GetContainerNumSlots) == "function" then
+		return "GetContainerNumSlots",
+			GetContainerNumSlots,
+			function(bag, slot)
+				local ok, link = call(GetContainerItemLink, bag, slot)
+				if ok == true and type(link) == "string" then
+					return tonumber(string.match(link, "item:(%d+)")), link
+				end
+			end
+	end
+	return nil
+end
+
+-- The bag scan: one line per item whose name contains "Mark of Honor" and that is not a
+-- candidate, then a summary line. No other bag item is ever printed.
+local function scanBagsForMarks()
+	local label, numSlots, readSlot = containerApi()
+	if label == nil then
+		out("marks: bag scan n/a (no container API)")
+		return
+	end
+	local known, seen, slots, found = {}, {}, 0, 0
+	for _, id in ipairs(Debug.MARK_ITEM_IDS) do
+		known[id] = true
+	end
+	for _, bag in ipairs(BAG_IDS) do
+		local ok, count = call(numSlots, bag)
+		for slot = 1, (ok == true and type(count) == "number") and count or 0 do
+			slots = slots + 1
+			local id, link = readSlot(bag, slot)
+			if type(id) == "number" and not known[id] and not seen[id] then
+				local name = type(link) == "string" and string.match(link, "%[(.-)%]") or nil
+				if name == nil then
+					local okName, byId = call(itemApi().GetItemNameByID, id)
+					name = okName == true and byId or nil
+				end
+				if type(name) == "string" and string.find(string.lower(name), MARK_NAME, 1, true) then
+					seen[id] = true
+					found = found + 1
+					out(string.format("mark: %d %s count %s (bag scan)", id, format(name), itemCount(id)))
+				end
+			end
+		end
+	end
+	out(string.format("marks: bag scan via %s, %d slots, %d other marks", label, slots, found))
+end
+
+local function dumpMarks()
+	for _, id in ipairs(Debug.MARK_ITEM_IDS) do
+		out(string.format("mark: %d %s count %s", id, itemName(id), itemCount(id)))
+	end
+	scanBagsForMarks()
+end
+
+local function reputationApi()
+	return type(C_Reputation) == "table" and C_Reputation or {}
+end
+
+-- One faction's values: C_Reputation's table (name, reaction, standing, thresholds), or the
+-- legacy GetFactionInfoByID (name, standingID, barMin, barMax, barValue).
+local function factionLine(id)
+	local ok, data = call(reputationApi().GetFactionDataByID, id)
+	if ok == true and type(data) == "table" then
+		return string.format(
+			"C_Reputation %s reaction %s standing %s (%s-%s)",
+			format(data.name),
+			format(data.reaction),
+			format(data.currentStanding),
+			format(data.currentReactionThreshold),
+			format(data.nextReactionThreshold)
+		)
+	end
+	local modern = ok == true and "nil" or ok
+	local okLegacy, name, _, standing, barMin, barMax, value = call(GetFactionInfoByID, id)
+	if okLegacy ~= true then
+		return "C_Reputation " .. modern .. ", GetFactionInfoByID " .. okLegacy
+	end
+	return "GetFactionInfoByID (" .. join(5, name, standing, barMin, barMax, value) .. ")"
+end
+
+-- A candidate faction's name through whichever API answers, or nil.
+local function factionName(id)
+	local ok, data = call(reputationApi().GetFactionDataByID, id)
+	if ok == true and type(data) == "table" and type(data.name) == "string" then
+		return data.name
+	end
+	local okLegacy, name = call(GetFactionInfoByID, id)
+	if okLegacy == true and type(name) == "string" then
+		return name
+	end
+end
+
+-- A reputation list entry as (name, factionID, isHeader, standing, value), or nil.
+local function factionEntry(i)
+	local okData, data = call(reputationApi().GetFactionDataByIndex, i)
+	if okData == true and type(data) == "table" then
+		return data.name, data.factionID, data.isHeader, data.reaction, data.currentStanding
+	end
+	local ok, name, _, standing, _, _, value, _, _, isHeader, _, _, _, _, factionID = call(GetFactionInfo, i)
+	if ok == true then
+		return name, factionID, isHeader, standing, value
+	end
+end
+
+local function looksLikeBattleground(name, header)
+	local lower = string.lower(name)
+	return string.find(lower, "darkspear", 1, true) ~= nil
+		or string.find(lower, "island", 1, true) ~= nil
+		or (header ~= nil and string.find(string.lower(header), "forces", 1, true) ~= nil)
+end
+
+-- The reputation list scan: factions under an "Alliance/Horde Forces" header or named like
+-- the Darkspear Islands, other than the candidates. Candidates are excluded by ID and by
+-- name: an older GetFactionInfo returns no factionID. Collapsed headers hide their factions.
+local function scanReputationList()
+	local count, source = firstAnswer("number", {
+		{ fn = reputationApi().GetNumFactions, label = "C_Reputation" },
+		{ fn = GetNumFactions, label = "GetNumFactions" },
+	})
+	if count == nil then
+		out("faction: reputation list " .. source)
+		return
+	end
+	local known, knownName, header, found = {}, {}, nil, 0
+	for _, id in ipairs(Debug.BG_FACTION_IDS) do
+		known[id] = true
+		local name = factionName(id)
+		if name ~= nil then
+			knownName[string.lower(name)] = true
+		end
+	end
+	for i = 1, count do
+		local name, id, isHeader, standing, value = factionEntry(i)
+		if type(name) == "string" then
+			if isHeader then
+				header = name
+			elseif not known[id] and not knownName[string.lower(name)] and looksLikeBattleground(name, header) then
+				found = found + 1
+				out(
+					string.format(
+						"faction: list %d %s id %s under %s (%s)",
+						i,
+						format(name),
+						format(id),
+						format(header),
+						join(2, standing, value)
+					)
+				)
+			end
+		end
+	end
+	out(string.format("faction: reputation list via %s, %d entries, %d other matches", source, count, found))
+end
+
+local function dumpFactions()
+	for _, id in ipairs(Debug.BG_FACTION_IDS) do
+		out(string.format("faction: %d %s", id, factionLine(id)))
+	end
+	scanReputationList()
+end
+
 local probeFrame
 
 local function dumpCreateLine()
@@ -320,6 +586,8 @@ function Debug.Dump()
 	out("character: key " .. format(key) .. " (realm source: " .. tostring(source) .. ")")
 	dumpScoreboard()
 	dumpHonor()
+	dumpMarks()
+	dumpFactions()
 	dumpCreateLine()
 end
 
