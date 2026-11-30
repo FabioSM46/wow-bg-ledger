@@ -101,3 +101,16 @@ matches changes the currency.
   column read 278 and the currency went from 10934 to 11212 (difference 278), so on this client
   the column includes honorable-kill honor and both measures agree. The number shown stays the
   game's own number.
+
+## D12 — Own minimap button, no LibDBIcon
+
+One small round button on the minimap edge opens and closes the window. LibDataBroker and
+LibDBIcon would be two new dependencies in `Libs/`, unverified on interface 16001, for a job one
+unnamed `Button` and three textures do. The button is therefore drawn by
+`Views/MinimapButton.lua`: an icon from the game's own textures (no file in `Media/`), the
+usual tracking border, a tooltip with the recording state and the hints. Its placement (angle
+to offset on a round minimap or on the edge of a square or partly square one, as
+`GetMinimapShape()` reports it for minimap-reshaping UI addons; cursor to angle while
+dragging) is the pure `Logic/MinimapPosition.lua`. Its angle and `/bgl minimap`'s hidden flag
+are saved in `settings.minimap` (schema v4). No launcher bar, no right-click menu. This follows
+D10 and the "No UI library" rule of `AGENTS.md`.

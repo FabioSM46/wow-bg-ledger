@@ -8,6 +8,7 @@ describe("Schema", function()
 	end)
 
 	local WINDOW_DEFAULTS = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" }
+	local MINIMAP_DEFAULTS = { angle = 225, hidden = false }
 
 	-- A realistic v1 store: two characters, every result kind, a match with no honor, a
 	-- scoreboard line, a winner the game reported raw and a match still open.
@@ -136,8 +137,8 @@ describe("Schema", function()
 		return db
 	end
 
-	it("is at version 3", function()
-		assert.are.equal(3, Schema.VERSION)
+	it("is at version 4", function()
+		assert.are.equal(4, Schema.VERSION)
 	end)
 
 	it("lists the window tabs in display order", function()
@@ -145,14 +146,15 @@ describe("Schema", function()
 	end)
 
 	describe("Defaults", function()
-		it("returns the v3 shape", function()
+		it("returns the v4 shape", function()
 			assert.are.same({
-				schemaVersion = 3,
+				schemaVersion = 4,
 				settings = {
 					marks = { win = 3, draw = 1, loss = 1, left = 0 },
 					winrateCountsDrawsAndLeaves = true,
 					debug = false,
 					window = WINDOW_DEFAULTS,
+					minimap = MINIMAP_DEFAULTS,
 				},
 				chars = {},
 			}, Schema.Defaults())
@@ -163,6 +165,7 @@ describe("Schema", function()
 			assert.are_not.equal(a, b)
 			assert.are_not.equal(a.settings.marks, b.settings.marks)
 			assert.are_not.equal(a.settings.window, b.settings.window)
+			assert.are_not.equal(a.settings.minimap, b.settings.minimap)
 		end)
 
 		it("takes the marks from Result.DEFAULT_MARKS without sharing the table", function()
@@ -186,13 +189,13 @@ describe("Schema", function()
 	end)
 
 	describe("Migrate", function()
-		it("turns nil into a v3 store", function()
+		it("turns nil into a v4 store", function()
 			local db, problem = Schema.Migrate(nil)
 			assert.is_nil(problem)
 			assert.are.same(Schema.Defaults(), db)
 		end)
 
-		it("turns an empty table into a v3 store, in place", function()
+		it("turns an empty table into a v4 store, in place", function()
 			local saved = {}
 			local db, problem = Schema.Migrate(saved)
 			assert.is_nil(problem)
@@ -212,13 +215,14 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(3, db.schemaVersion)
+				assert.are.equal(4, db.schemaVersion)
 				assert.are.same(WINDOW_DEFAULTS, db.settings.window)
 
-				-- Every field but the new one and the version is deeply equal to the v1 store.
+				-- Every field but the new ones and the version is deeply equal to the v1 store.
 				local expected = v1Store()
-				expected.schemaVersion = 3
+				expected.schemaVersion = 4
 				expected.settings.window = WINDOW_DEFAULTS
+				expected.settings.minimap = MINIMAP_DEFAULTS
 				assert.are.same(expected, db)
 
 				-- The tables themselves are the same: nothing was rebuilt or copied.
@@ -260,7 +264,7 @@ describe("Schema", function()
 		end)
 
 		describe("from v2 to v3", function()
-			it("moves only the version and keeps every match, open match and setting", function()
+			it("keeps every match, open match and setting", function()
 				local saved = v2StoreWithHistory()
 				local matchesBefore, openBefore = {}, {}
 				for key, char in pairs(saved.chars) do
@@ -271,11 +275,13 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(3, db.schemaVersion)
+				assert.are.equal(4, db.schemaVersion)
 
-				-- Everything but the version is deeply equal to the v2 store.
+				-- Everything but the version and the v4 minimap setting is deeply equal to the
+				-- v2 store.
 				local expected = v2StoreWithHistory()
-				expected.schemaVersion = 3
+				expected.schemaVersion = 4
+				expected.settings.minimap = MINIMAP_DEFAULTS
 				assert.are.same(expected, db)
 
 				-- The tables themselves are the same: nothing was rebuilt or copied.
@@ -303,10 +309,115 @@ describe("Schema", function()
 			end)
 		end)
 
-		it("leaves a v3 store identical", function()
+		describe("from v3 to v4", function()
+			-- A realistic v3 store as a v3 build left it: the v2 history above, with the
+			-- scoreboard honor v3 records on its newer matches, a fourth character whose
+			-- matches were all recorded under v3, and an open match.
+			local function v3Store()
+				local db = v2StoreWithHistory()
+				db.schemaVersion = 3
+				db.settings.debug = false
+				db.chars["Rexxar"].matches[1].score.honorGained = 350
+				db.chars["Rexxar"].matches[3].score.honorGained = 912.5
+				db.chars["Sylvanas"] = {
+					matches = {
+						{
+							map = "Alterac Valley",
+							instanceId = 30,
+							faction = "Horde",
+							startedAt = 1767300000,
+							endedAt = 1767302400,
+							duration = 2400,
+							result = "win",
+							winnerRaw = 0,
+							honorBefore = 10934,
+							honorAfter = 11212,
+							score = { killingBlows = 4, honorableKills = 25, deaths = 3, honorGained = 278 },
+						},
+						{
+							map = "Warsong Gulch",
+							instanceId = 489,
+							faction = "Horde",
+							startedAt = 1767303000,
+							endedAt = 1767303060,
+							duration = 60,
+							result = "left",
+							honorBefore = 11212,
+						},
+					},
+					open = {
+						map = "Arathi Basin",
+						instanceId = 529,
+						faction = "Horde",
+						startedAt = 1767304000,
+						honorBefore = 11212,
+					},
+				}
+				return db
+			end
+
+			it("adds settings.minimap and keeps every match, open match and setting", function()
+				local saved = v3Store()
+				local matchesBefore, openBefore = {}, {}
+				for key, char in pairs(saved.chars) do
+					matchesBefore[key] = char.matches
+					openBefore[key] = char.open
+				end
+				local windowBefore = saved.settings.window
+
+				local db, problem = Schema.Migrate(saved)
+				assert.is_nil(problem)
+				assert.are.equal(saved, db)
+				assert.are.equal(4, db.schemaVersion)
+				assert.are.same(MINIMAP_DEFAULTS, db.settings.minimap)
+
+				-- Everything but the version and the new field is deeply equal to the v3 store.
+				local expected = v3Store()
+				expected.schemaVersion = 4
+				expected.settings.minimap = MINIMAP_DEFAULTS
+				assert.are.same(expected, db)
+
+				-- The tables themselves are the same: nothing was rebuilt or copied.
+				for key, matches in pairs(matchesBefore) do
+					assert.are.equal(matches, db.chars[key].matches)
+					assert.are.equal(openBefore[key], db.chars[key].open)
+				end
+				assert.are.equal(windowBefore, db.settings.window)
+				assert.are.equal(278, db.chars["Sylvanas"].matches[1].score.honorGained)
+			end)
+
+			it("runs only the v4 step on a v3 store", function()
+				local saved = v3Store()
+				Schema.migrations[4](saved)
+				local expected = v3Store()
+				expected.settings.minimap = MINIMAP_DEFAULTS
+				assert.are.same(expected, saved)
+			end)
+
+			it("completes a partial settings.minimap without touching its fields", function()
+				local saved = v3Store()
+				saved.settings.minimap = { angle = 90 }
+				local db = Schema.Migrate(saved)
+				assert.are.same({ angle = 90, hidden = false }, db.settings.minimap)
+			end)
+
+			it("rebuilds a settings.minimap that is not a table and keeps the matches", function()
+				for _, broken in ipairs({ "hidden", 5, true }) do
+					local saved = v3Store()
+					saved.settings.minimap = broken
+					local db, problem = Schema.Migrate(saved)
+					assert.is_nil(problem)
+					assert.are.same(MINIMAP_DEFAULTS, db.settings.minimap)
+					assert.are.same(v3Store().chars, db.chars)
+				end
+			end)
+		end)
+
+		it("leaves a v4 store identical", function()
 			local saved = v2StoreWithHistory()
-			saved.schemaVersion = 3
+			saved.schemaVersion = 4
 			saved.chars["Rexxar"].matches[1].score.honorGained = 350
+			saved.settings.minimap = { angle = 12.5, hidden = true }
 			local before = helper.copy(saved)
 			local db, problem = Schema.Migrate(saved)
 			assert.is_nil(problem)
@@ -382,22 +493,23 @@ describe("Schema", function()
 		it("runs every step of the chain from the stored version", function()
 			assert.are.equal(Schema.VERSION, #Schema.migrations)
 			local ran = {}
-			Schema.VERSION = 5
-			Schema.migrations[4] = function(db)
-				ran[#ran + 1] = 4
-				assert.are.equal(3, db.schemaVersion)
-				assert.is_table(db.settings.window)
-				db.four = true
-			end
+			Schema.VERSION = 6
 			Schema.migrations[5] = function(db)
 				ran[#ran + 1] = 5
 				assert.are.equal(4, db.schemaVersion)
+				assert.is_table(db.settings.window)
+				assert.is_table(db.settings.minimap)
+				db.five = true
+			end
+			Schema.migrations[6] = function(db)
+				ran[#ran + 1] = 6
+				assert.are.equal(5, db.schemaVersion)
 			end
 			local db, problem = Schema.Migrate(v1Store())
 			assert.is_nil(problem)
-			assert.are.same({ 4, 5 }, ran)
-			assert.are.equal(5, db.schemaVersion)
-			assert.is_true(db.four)
+			assert.are.same({ 5, 6 }, ran)
+			assert.are.equal(6, db.schemaVersion)
+			assert.is_true(db.five)
 			assert.are.same(v1Store().chars, db.chars)
 		end)
 	end)
@@ -496,6 +608,50 @@ describe("Schema", function()
 		it("returns nil for a store that is not a table", function()
 			assert.is_nil(Schema.WindowSettings(nil))
 			assert.is_nil(Schema.WindowSettings("garbage"))
+		end)
+	end)
+
+	describe("MinimapSettings", function()
+		it("returns the stored minimap table", function()
+			local db = Schema.Migrate(v2Store())
+			db.settings.minimap.angle = 45
+			local minimap = Schema.MinimapSettings(db)
+			assert.are.equal(db.settings.minimap, minimap)
+			assert.are.same({ angle = 45, hidden = false }, minimap)
+		end)
+
+		it("creates settings and minimap when missing or not a table", function()
+			for _, db in ipairs({
+				{ chars = {} },
+				{ settings = "oops", chars = {} },
+				{ settings = { minimap = 7 }, chars = {} },
+			}) do
+				local minimap = Schema.MinimapSettings(db)
+				assert.are.same(MINIMAP_DEFAULTS, minimap)
+				assert.are.equal(db.settings.minimap, minimap)
+			end
+		end)
+
+		it("resets an angle that is not a finite number and a hidden flag that is not a boolean", function()
+			for _, angle in ipairs({ "90", 0 / 0, math.huge, -math.huge, true }) do
+				local db = { settings = { minimap = { angle = angle, hidden = "yes" } } }
+				assert.are.same(MINIMAP_DEFAULTS, Schema.MinimapSettings(db))
+			end
+			local db = { settings = { minimap = { angle = -30, hidden = true } } }
+			assert.are.same({ angle = -30, hidden = true }, Schema.MinimapSettings(db))
+		end)
+
+		it("uses the same default angle as Logic/MinimapPosition.lua", function()
+			local ns = helper.load({ "Logic/MinimapPosition.lua" })
+			assert.are.equal(ns.MinimapPosition.DEFAULT_ANGLE, Schema.MINIMAP_DEFAULT_ANGLE)
+		end)
+
+		it("leaves the matches alone and returns nil for a store that is not a table", function()
+			local db = Schema.Migrate(v1Store())
+			Schema.MinimapSettings(db)
+			assert.are.same(v1Store().chars, db.chars)
+			assert.is_nil(Schema.MinimapSettings("oops"))
+			assert.is_nil(Schema.MinimapSettings(nil))
 		end)
 	end)
 

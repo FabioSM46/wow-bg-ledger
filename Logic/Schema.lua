@@ -14,7 +14,7 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 3
+Schema.VERSION = 4
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
 Schema.VALID_TABS = { "history", "summary", "charts" }
@@ -24,16 +24,27 @@ local function windowDefaults()
 	return { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = Schema.VALID_TABS[1] }
 end
 
+-- Where the minimap button sits on the minimap edge, in degrees counter-clockwise from the
+-- right (bottom left by default), and whether /bgl minimap hid it. The same default as
+-- MinimapPosition.DEFAULT_ANGLE (Logic/MinimapPosition.lua); a spec keeps the two equal.
+Schema.MINIMAP_DEFAULT_ANGLE = 225
+
+-- Returns a new table on every call.
+local function minimapDefaults()
+	return { angle = Schema.MINIMAP_DEFAULT_ANGLE, hidden = false }
+end
+
 -- One account-wide store, matches kept per character (D9).
 --
--- v3:
+-- v4:
 --   {
---     schemaVersion = 3,
+--     schemaVersion = 4,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
 --       debug = false,
 --       window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" },
+--       minimap = { angle = 225, hidden = false },           -- D12
 --     },
 --     chars = { ["Name-Realm"] = { matches = {}, open = nil } },
 --   }
@@ -41,7 +52,8 @@ end
 -- A match record (Logic/Session.lua) may carry score.honorGained, the scoreboard's own
 -- Honor value for the player's row (D11).
 --
--- v2: the same store; its match records have no score.honorGained.
+-- v3: the same as v4 without settings.minimap.
+-- v2: the same as v3; its match records have no score.honorGained.
 -- v1: the same as v2 without settings.window.
 --
 -- Returns a new table on every call: the marks are copied, never Result.DEFAULT_MARKS itself.
@@ -57,6 +69,7 @@ function Schema.Defaults()
 			winrateCountsDrawsAndLeaves = true,
 			debug = false,
 			window = windowDefaults(),
+			minimap = minimapDefaults(),
 		},
 		chars = {},
 	}
@@ -103,6 +116,12 @@ Schema.migrations = {
 	-- and setting stays exactly as it was; only the version moves, so a build older than
 	-- this one reports the store as newer and leaves it untouched.
 	[3] = function() end,
+	-- 3 -> 4: settings.minimap, where the minimap button sits and whether it is hidden
+	-- (D12). Only that field is added; every match, open match and other setting stays as
+	-- it was.
+	[4] = function(db)
+		fillMissing(db, { settings = { minimap = minimapDefaults() } })
+	end,
 }
 
 -- Brings a saved store up to Schema.VERSION.
@@ -200,6 +219,35 @@ function Schema.WindowSettings(db)
 		window.tab = defaults.tab
 	end
 	return window
+end
+
+local function finiteNumber(value)
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+-- Returns db.settings.minimap, creating it (and settings) from the defaults when missing
+-- or not a table. An angle that is not a finite number, or a hidden flag that is not a
+-- boolean, is reset to its default in place, so the button can read both without checking
+-- them. Returns nil when db is not a table.
+function Schema.MinimapSettings(db)
+	if type(db) ~= "table" then
+		return nil
+	end
+	if type(db.settings) ~= "table" then
+		db.settings = {}
+	end
+	local minimap = db.settings.minimap
+	if type(minimap) ~= "table" then
+		minimap = minimapDefaults()
+		db.settings.minimap = minimap
+	end
+	if not finiteNumber(minimap.angle) then
+		minimap.angle = Schema.MINIMAP_DEFAULT_ANGLE
+	end
+	if type(minimap.hidden) ~= "boolean" then
+		minimap.hidden = false
+	end
+	return minimap
 end
 
 -- "Name-Realm", the key of a character in db.chars (D9). A missing or empty realm gives
