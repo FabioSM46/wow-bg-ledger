@@ -6,6 +6,7 @@ describe("Window", function()
 		"Core.lua",
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
+		"Logic/Reputation.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",

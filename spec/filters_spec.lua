@@ -7,6 +7,7 @@ describe("Filters", function()
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
 		"Logic/Query.lua",
+		"Logic/Reputation.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",

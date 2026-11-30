@@ -10,8 +10,12 @@
 --   UPDATE_BATTLEFIELD_STATUS   the queue slots changed: entering, the end, leaving
 --   UPDATE_BATTLEFIELD_SCORE    the scoreboard arrived: the end and the own row
 --   CURRENCY_DISPLAY_UPDATE     honor changed: the honor after a match that just ended
--- Without CURRENCY_DISPLAY_UPDATE the honor is still read at the end, on leaving and by a
--- one-shot timer after each recorded match.
+--   UPDATE_FACTION              reputation changed: the gain of a match that just ended
+-- Without CURRENCY_DISPLAY_UPDATE or UPDATE_FACTION the honor and the reputation are still
+-- read at the end, on leaving and by a one-shot timer after each recorded match.
+--
+-- The reputation of the battleground's faction (Logic/Reputation.lua) is read on entering
+-- and after the end, and the match records the gain (issue #78).
 --
 -- Values not yet verified in the WoW Forever client (issue #3, /bgl debug) follow the
 -- provisional rules: a draw is any winner other than 0/1 (Logic/Result.lua), the instance
@@ -27,6 +31,7 @@ local Session = assert(ns.Session, "Logic/Session.lua must be loaded before Game
 local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Game/Tracker.lua")
 local Debug = assert(ns.Debug, "Game/Debug.lua must be loaded before Game/Tracker.lua")
 local Scoreboard = assert(ns.Scoreboard, "Logic/Scoreboard.lua must be loaded before Game/Tracker.lua")
+local Reputation = assert(ns.Reputation, "Logic/Reputation.lua must be loaded before Game/Tracker.lua")
 
 -- Seconds after the end of a match during which a new honor total is that match's
 -- honorAfter (the end-of-match bonus can arrive a little after the winner). Kept short:
@@ -36,6 +41,12 @@ Tracker.HONOR_WINDOW = 60
 -- Seconds to wait for the own scoreboard row after the winner is known; then the match
 -- is recorded without a scoreboard line rather than not at all.
 Tracker.SCORE_WAIT = 5
+
+-- Seconds after the end of a match during which a new reading of its battleground's
+-- reputation replaces the match's gain. Shorter than HONOR_WINDOW: the end-of-match bonus
+-- arrives with the end, while the same faction also moves outside matches (mark turn-ins,
+-- quests), which must not be counted in the match. It covers the HONOR_SETTLE timer.
+Tracker.REPUTATION_WINDOW = 15
 
 -- Seconds after a recorded match when the honor is read once more: the fallback for a
 -- client without CURRENCY_DISPLAY_UPDATE.
@@ -188,6 +199,67 @@ function Tracker.ReadHonor()
 	return honor
 end
 
+-- A reading of one faction, or nil unless the name is set and the value is a number.
+-- reaction, min and max are kept only when they are numbers: at the top standing the game
+-- can report no next threshold, and the value alone still records the match's gain.
+local function reputationReading(id, name, reaction, value, min, max)
+	name, value = nonEmpty(name), number(value)
+	if name == nil or value == nil then
+		return nil
+	end
+	return { id = id, name = name, reaction = number(reaction), value = value, min = number(min), max = number(max) }
+end
+
+-- The player's reputation with a faction as the game reports it:
+--   { id, name, reaction, value, min, max }
+-- reaction is the standing (1 Hated .. 8 Exalted), value the reputation total, and
+-- min/max the range of the current standing (value 40653 in 21000-42000 at Honored).
+-- Reads C_Reputation.GetFactionDataByID (verified on WoW Forever, issue #76: name, reaction,
+-- currentStanding and the current and next reaction thresholds), then the legacy
+-- GetFactionInfoByID (name, description, standingID, barMin, barMax, barValue). nil, never
+-- zeros, when neither answers with a name and a value (a faction the character cannot see,
+-- such as the other side's battleground faction). reaction, min and max are nil, never 0,
+-- when the game does not report them (no next threshold at Exalted).
+function Tracker.ReadReputation(factionId)
+	factionId = number(factionId)
+	if factionId == nil or factionId <= 0 then
+		return nil
+	end
+	local api = C_Reputation
+	if type(api) == "table" then
+		local data = safe(api.GetFactionDataByID, factionId)
+		if type(data) == "table" then
+			local reading = reputationReading(
+				factionId,
+				data.name,
+				data.reaction,
+				data.currentStanding,
+				data.currentReactionThreshold,
+				data.nextReactionThreshold
+			)
+			if reading ~= nil then
+				return reading
+			end
+		end
+	end
+	local name, _, standing, barMin, barMax, barValue = safe(GetFactionInfoByID, factionId)
+	return reputationReading(factionId, name, standing, barValue, barMin, barMax)
+end
+
+-- { [factionId] = value } for the faction a battleground on map gives reputation with, or
+-- nil when the map or the faction is unknown or the game reports no value.
+local function reputationValues(map, faction)
+	local id = Reputation.FactionFor(map, faction)
+	if id == nil then
+		return nil
+	end
+	local reading = Tracker.ReadReputation(id)
+	if reading == nil then
+		return nil
+	end
+	return { [id] = reading.value }
+end
+
 -- Reads scoreboard row i through C_PvP.GetScoreInfo (modern clients): a table with name,
 -- guid and the columns, honorGained included (unverified on WoW Forever: a missing field
 -- stays nil), or nil.
@@ -313,6 +385,15 @@ local function describe(match)
 		parts[#parts + 1] = tostring(match.result)
 	end
 	parts[#parts + 1] = "honor " .. tostring(match.honorBefore) .. " -> " .. tostring(match.honorAfter)
+	local ids = {}
+	for id in pairs(type(match.reputationBefore) == "table" and match.reputationBefore or {}) do
+		ids[#ids + 1] = id
+	end
+	table.sort(ids)
+	for _, id in ipairs(ids) do
+		local gain = type(match.reputation) == "table" and match.reputation[id] or nil
+		parts[#parts + 1] = "reputation " .. tostring(id) .. " " .. tostring(gain)
+	end
 	return table.concat(parts, ", ")
 end
 
@@ -322,12 +403,29 @@ local function changed(outcome, match)
 	ns.Notify("matchesChanged")
 end
 
+local function settleReputation(store)
+	local last = store.matches[#store.matches]
+	if type(last) ~= "table" then
+		return
+	end
+	local values = reputationValues(last.map, last.faction)
+	if values == nil then
+		return
+	end
+	local outcome, match = Session.UpdateLastReputation(store, values, now(), Tracker.REPUTATION_WINDOW)
+	if outcome ~= nil then
+		changed(outcome, match)
+	end
+end
+
+-- Reads the honor and the reputation after the end of the last recorded match.
 local function settleHonor(store)
 	local honor = Tracker.ReadHonor()
 	local outcome, match = Session.UpdateLastHonor(store, honor, now(), Tracker.HONOR_WINDOW)
 	if outcome ~= nil then
 		changed(outcome, match)
 	end
+	settleReputation(store)
 end
 
 -- After a recorded match, read the honor once more in case no currency event comes.
@@ -377,13 +475,15 @@ local function enter(store)
 	-- finish(), so the one call that passes ended = true is the faction fill in finish(),
 	-- on an open match; the rule still lives in Session for every caller.
 	local faction = safe(UnitFactionGroup, "player")
+	faction = FACTIONS[faction] and faction or nil
 	local outcome, match, previous = Session.OnEnterBattleground(store, {
 		map = map,
 		instanceId = instanceId,
-		faction = FACTIONS[faction] and faction or nil,
+		faction = faction,
 		now = now(),
 		honor = Tracker.ReadHonor(),
 		ended = winner() ~= nil,
+		reputation = reputationValues(map, faction),
 	})
 	if previous ~= nil then
 		log("closed " .. describe(previous))
@@ -444,6 +544,7 @@ local function finish(store, force, elsewhere)
 		runTime = not elsewhere and runTime() or nil,
 		honor = Tracker.ReadHonor(),
 		score = score,
+		reputation = reputationValues(open.map, open.faction),
 	})
 	if outcome == nil then
 		-- Unclassifiable (an unknown faction): kept open, retried on the next event.
@@ -526,5 +627,12 @@ ns.On("CURRENCY_DISPLAY_UPDATE", function()
 	local store = charStore()
 	if store ~= nil and store.open == nil then
 		settleHonor(store)
+	end
+end)
+
+ns.On("UPDATE_FACTION", function()
+	local store = charStore()
+	if store ~= nil and store.open == nil then
+		settleReputation(store)
 	end
 end)

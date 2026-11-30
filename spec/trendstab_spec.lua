@@ -11,6 +11,7 @@ describe("TrendsTab", function()
 		"Logic/Form.lua",
 		"Logic/Query.lua",
 		"Logic/ChartData.lua",
+		"Logic/Reputation.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",

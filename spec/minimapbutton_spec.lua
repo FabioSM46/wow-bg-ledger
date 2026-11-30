@@ -6,6 +6,7 @@ describe("MinimapButton", function()
 		"Core.lua",
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
+		"Logic/Reputation.lua",
 		"Logic/Session.lua",
 		"Logic/MinimapPosition.lua",
 		"Logic/Schema.lua",
@@ -178,7 +179,7 @@ describe("MinimapButton", function()
 			assert.are.equal("Button", button.kind)
 			assert.are.equal(minimap, button.parent)
 			assert.is_true(button:IsShown())
-			assert.are.equal(4, ns.db.schemaVersion)
+			assert.are.equal(ns.Schema.VERSION, ns.db.schemaVersion)
 			assert.are.same({ angle = 225, hidden = false }, ns.db.settings.minimap)
 			-- Radius 140 / 2 + 5 = 75, bottom left.
 			local x, y = anchor(button)

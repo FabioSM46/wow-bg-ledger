@@ -8,6 +8,7 @@ describe("match tracker", function()
 		"Logic/Result.lua",
 		"Logic/Stats.lua",
 		"Logic/Scoreboard.lua",
+		"Logic/Reputation.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",
@@ -17,11 +18,13 @@ describe("match tracker", function()
 	local API = {
 		"C_CurrencyInfo",
 		"C_PvP",
+		"C_Reputation",
 		"C_Timer",
 		"GetBattlefieldInstanceRunTime",
 		"GetBattlefieldScore",
 		"GetBattlefieldStatus",
 		"GetBattlefieldWinner",
+		"GetFactionInfoByID",
 		"GetHonorCurrency",
 		"GetInstanceInfo",
 		"GetMaxBattlefieldID",
@@ -729,5 +732,212 @@ describe("match tracker", function()
 		game.fire("UPDATE_BATTLEFIELD_SCORE")
 		game.fire("CURRENCY_DISPLAY_UPDATE")
 		assert.is_nil(char().open)
+	end)
+
+	describe("reputation", function()
+		-- C_Reputation as WoW Forever answers it: one table per faction the character sees.
+		local function installReputation()
+			game.setGlobal("C_Reputation", {
+				GetFactionDataByID = function(id)
+					local value = bg.reputation and bg.reputation[id]
+					if value == nil then
+						return nil
+					end
+					return {
+						factionID = id,
+						name = "Faction " .. id,
+						reaction = 7,
+						currentStanding = value,
+						currentReactionThreshold = 21000,
+						nextReactionThreshold = 42000,
+					}
+				end,
+			})
+		end
+
+		local function win()
+			bg.winner = bg.faction == "Horde" and 0 or 1
+			bg.scores = { { "Tester", 1, 1, 1 } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+		end
+
+		describe("ReadReputation", function()
+			it("reads C_Reputation.GetFactionDataByID", function()
+				bg.reputation = { [730] = 40653 }
+				installReputation()
+				assert.are.same({
+					id = 730,
+					name = "Faction 730",
+					reaction = 7,
+					value = 40653,
+					min = 21000,
+					max = 42000,
+				}, ns.Tracker.ReadReputation(730))
+			end)
+
+			it("keeps the value when the game reports no threshold (Exalted)", function()
+				game.setGlobal("C_Reputation", {
+					GetFactionDataByID = function(id)
+						return { name = "Stormpike Guard", reaction = 8, currentStanding = 42999 + id - 730 }
+					end,
+				})
+				assert.are.same(
+					{ id = 730, name = "Stormpike Guard", reaction = 8, value = 42999 },
+					ns.Tracker.ReadReputation(730)
+				)
+			end)
+
+			it("records the gain of the match that reaches Exalted", function()
+				bg.map, bg.faction, bg.reputation = "Alterac Valley", "Alliance", { [730] = 41900 }
+				game.setGlobal("C_Reputation", {
+					GetFactionDataByID = function(id)
+						local value = bg.reputation[id]
+						local exalted = value ~= nil and value >= 42000
+						return value ~= nil
+								and {
+									name = "Stormpike Guard",
+									reaction = exalted and 8 or 7,
+									currentStanding = value,
+									currentReactionThreshold = exalted and 42000 or 21000,
+									nextReactionThreshold = not exalted and 42000 or nil,
+								}
+							or nil
+					end,
+				})
+				enterBattleground()
+				bg.reputation[730] = 42300
+				win()
+				assert.are.same({ [730] = 400 }, char().matches[1].reputation)
+			end)
+
+			it("falls back to GetFactionInfoByID", function()
+				game.setGlobal("GetFactionInfoByID", function(id)
+					return "Stormpike Guard", "", 6, 9000, 21000, 20900 + id - 730
+				end)
+				assert.are.same({
+					id = 730,
+					name = "Stormpike Guard",
+					reaction = 6,
+					value = 20900,
+					min = 9000,
+					max = 21000,
+				}, ns.Tracker.ReadReputation(730))
+			end)
+
+			it("falls back to GetFactionInfoByID when C_Reputation has no answer", function()
+				bg.reputation = {}
+				installReputation()
+				game.setGlobal("GetFactionInfoByID", function()
+					return "Stormpike Guard", "", 6, 9000, 21000, 20900
+				end)
+				assert.are.equal(20900, ns.Tracker.ReadReputation(730).value)
+			end)
+
+			it("is nil, never zeros, when no API answers", function()
+				assert.is_nil(ns.Tracker.ReadReputation(730))
+				game.setGlobal("C_Reputation", {
+					GetFactionDataByID = function()
+						error("boom")
+					end,
+				})
+				game.setGlobal("GetFactionInfoByID", function()
+					return nil
+				end)
+				assert.is_nil(ns.Tracker.ReadReputation(730))
+				game.setGlobal("C_Reputation", {
+					GetFactionDataByID = function()
+						return { name = "Warsong Outriders" }
+					end,
+				})
+				assert.is_nil(ns.Tracker.ReadReputation(889))
+				assert.is_nil(ns.Tracker.ReadReputation(nil))
+				assert.is_nil(ns.Tracker.ReadReputation("730"))
+			end)
+		end)
+
+		it("records the Frostwolf Clan gain of an Alterac Valley match for a Horde player", function()
+			bg.map, bg.reputation = "Alterac Valley", { [729] = 30000, [730] = 1000 }
+			installReputation()
+			enterBattleground()
+			assert.are.same({ [729] = 30000 }, char().open.reputationBefore)
+			bg.reputation[729], bg.reputation[730] = 30290, 1500
+			win()
+			assert.are.same({ [729] = 290 }, char().matches[1].reputation)
+		end)
+
+		it("records the Silverwing Sentinels gain of a Warsong Gulch match for an Alliance player", function()
+			bg.faction, bg.reputation = "Alliance", { [890] = 5000 }
+			installReputation()
+			enterBattleground()
+			bg.reputation[890] = 5035
+			win()
+			assert.are.equal("win", char().matches[1].result)
+			assert.are.same({ [890] = 35 }, char().matches[1].reputation)
+		end)
+
+		it("settles the gain after the end, within the reputation window only", function()
+			assert.is_true(ns.Tracker.REPUTATION_WINDOW >= ns.Tracker.HONOR_SETTLE)
+			assert.is_true(ns.Tracker.REPUTATION_WINDOW < ns.Tracker.HONOR_WINDOW)
+			bg.reputation = { [889] = 5000 }
+			installReputation()
+			enterBattleground()
+			bg.reputation[889] = 5035
+			win()
+			bg.now, bg.reputation[889] = 1005, 5070
+			game.fire("UPDATE_FACTION")
+			assert.are.same({ [889] = 70 }, char().matches[1].reputation)
+			bg.now, bg.reputation[889] = 1000 + ns.Tracker.HONOR_SETTLE, 5080
+			runTimers()
+			assert.are.same({ [889] = 80 }, char().matches[1].reputation)
+			-- A mark turn-in after the window, still inside the honor window, is not the match's.
+			bg.now, bg.reputation[889] = 1000 + ns.Tracker.REPUTATION_WINDOW + 1, 5200
+			game.fire("UPDATE_FACTION")
+			assert.are.same({ [889] = 80 }, char().matches[1].reputation)
+		end)
+
+		it("records the gain of a match left early once the reputation is read after leaving", function()
+			bg.reputation = { [889] = 5000 }
+			installReputation()
+			enterBattleground()
+			bg.now, bg.reputation[889] = 1200, 5010
+			portOut()
+			assert.are.equal("left", char().matches[1].result)
+			assert.are.same({ [889] = 10 }, char().matches[1].reputation)
+		end)
+
+		it("records nothing for an unknown map", function()
+			bg.map, bg.reputation = "Eye of the Storm", { [729] = 1, [730] = 1, [889] = 1, [890] = 1 }
+			installReputation()
+			enterBattleground()
+			assert.is_nil(char().open.reputationBefore)
+			bg.reputation[889] = 50
+			win()
+			assert.is_nil(char().matches[1].reputation)
+		end)
+
+		it("records nothing, never 0, when the reputation API is missing", function()
+			enterBattleground()
+			assert.is_nil(char().open.reputationBefore)
+			win()
+			game.fire("UPDATE_FACTION")
+			runTimers()
+			assert.is_nil(char().matches[1].reputation)
+		end)
+
+		it("logs the recorded gain in debug mode", function()
+			game.global("BGLedgerDB").settings.debug = true
+			bg.reputation = { [889] = 5000 }
+			installReputation()
+			enterBattleground()
+			bg.reputation[889] = 5035
+			win()
+			local found = false
+			for _, line in ipairs(game.chat) do
+				if line:find("tracker: closed Warsong Gulch", 1, true) and line:find("reputation 889 35", 1, true) then
+					found = true
+				end
+			end
+			assert.is_true(found)
+		end)
 	end)
 end)
