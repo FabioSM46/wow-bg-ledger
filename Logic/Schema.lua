@@ -300,9 +300,11 @@ function Schema.StandingId(name)
 	return nil
 end
 
--- Returns db.settings.goals, creating it (and settings) from the defaults when missing or
--- not a table, and resetting invalid values in place, so the Goals tab can read every field
--- without checking it:
+-- Returns db.settings.goals, creating it from the defaults when missing or not a table, and
+-- resetting invalid values in place, so the Goals tab can read every field without checking
+-- it. A settings that is not a table becomes a table holding only goals, as in
+-- WindowSettings and MinimapSettings: Schema.Migrate fills every other missing setting on
+-- every load (its final fillMissing), whatever the stored version.
 --   honorTarget  a whole number of at least 1 (a fraction is rounded down); anything else,
 --                a non-positive value included, becomes Schema.DEFAULT_HONOR_TARGET. When
 --                maxHonor, the game's honor cap, is a positive number, a target above it

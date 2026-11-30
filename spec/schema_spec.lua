@@ -983,6 +983,16 @@ describe("Schema", function()
 			assert.is_nil(Schema.GoalSettings("oops"))
 			assert.is_nil(Schema.GoalSettings(nil))
 		end)
+
+		it("leaves a repaired settings table that the next load completes from the defaults", function()
+			local db = { schemaVersion = Schema.VERSION, settings = "oops", chars = {} }
+			Schema.GoalSettings(db).standing = "revered"
+			local loaded, problem = Schema.Migrate(db)
+			assert.is_nil(problem)
+			local expected = Schema.Defaults()
+			expected.settings.goals.standing = "revered"
+			assert.are.same(expected, loaded)
+		end)
 	end)
 
 	describe("CharKey", function()
