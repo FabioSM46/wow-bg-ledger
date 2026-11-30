@@ -8,7 +8,21 @@ played, wins, losses, draws and early leaves, honor, marks, and statistics and c
 
 ## Status
 
-Planning. Nothing is playable yet: see [ROADMAP.md](ROADMAP.md) for what each version will do.
+Version 0.5.0: every battleground is recorded automatically (result, honor, marks, reputation,
+your scoreboard line) and shown in `/bgl` and in a window with history, summary, charts,
+trends and goals, per character or for the whole account; mark turn-ins are recorded too, and
+the history can be exported as CSV or JSON. See [ROADMAP.md](ROADMAP.md) for what each version
+covers.
+
+### Known limitations
+
+- A **draw** has not been seen in game yet: the value the client reports for it is unverified,
+  so a draw may be recorded with the wrong result.
+- A `/reload` **inside a battleground that has already ended** is unverified: the match may not
+  be told apart from a new one on the same map. A `/reload` or a rejoin during a match is meant
+  to continue the same entry; that is not verified in game yet either.
+- Without an instance ID on WoW Forever, a match whose end the addon never saw (a crash or a
+  disconnect right at the end) is continued by the next match on the same map.
 
 ## Install
 
