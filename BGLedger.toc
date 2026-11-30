@@ -38,4 +38,5 @@ Views\Chat.lua
 Views\Summary.lua
 Views\ChartsTab.lua
 Views\TrendsTab.lua
+Views\GoalsTab.lua
 Views\MinimapButton.lua
