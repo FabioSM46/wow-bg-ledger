@@ -401,10 +401,10 @@ describe("Export", function()
 		it("writes the battleground faction and its gain from match.reputation", function()
 			local alliance = match({ faction = "Alliance", map = "Alterac Valley", reputation = { [730] = 120 } })
 			local negative = match({ reputation = { [889] = -10 } })
-			local otherMap = match({ map = "Unknown Map", reputation = { [999] = 5, [510] = 7 } })
+			local single = match({ map = "Unknown Map", reputation = { [510] = 7 } })
 			local absent = match({ reputation = NONE })
 			local empty = match({ reputation = {} })
-			local records = csvRecords(Export.Csv({ alliance, negative, otherMap, absent, empty }))
+			local records = csvRecords(Export.Csv({ alliance, negative, single, absent, empty }))
 			assert.are.equal("730", records[1].reputation_faction)
 			assert.are.equal("120", records[1].reputation_gain)
 			assert.are.equal("889", records[2].reputation_faction)
@@ -412,6 +412,24 @@ describe("Export", function()
 			assert.are.equal("510", records[3].reputation_faction)
 			assert.are.equal("7", records[3].reputation_gain)
 			for i = 4, 5 do
+				assert.are.equal("", records[i].reputation_faction)
+				assert.are.equal("", records[i].reputation_gain)
+			end
+		end)
+
+		it("prefers the match's own battleground faction over a lower faction ID", function()
+			-- Warsong Gulch as Horde is 889; the lowest key, 730, must not win.
+			local mixed = match({ map = "Warsong Gulch", faction = "Horde", reputation = { [730] = 5, [889] = 35 } })
+			local record = csvRecords(Export.Csv({ mixed }))[1]
+			assert.are.equal("889", record.reputation_faction)
+			assert.are.equal("35", record.reputation_gain)
+		end)
+
+		it("leaves the reputation columns empty rather than guess among several other factions", function()
+			local unknownMap = match({ map = "Unknown Map", reputation = { [999] = 5, [510] = 7 } })
+			local otherSide = match({ map = "Warsong Gulch", faction = "Horde", reputation = { [730] = 5, [890] = 9 } })
+			local records = csvRecords(Export.Csv({ unknownMap, otherSide }))
+			for i = 1, 2 do
 				assert.are.equal("", records[i].reputation_faction)
 				assert.are.equal("", records[i].reputation_gain)
 			end

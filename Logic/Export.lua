@@ -90,7 +90,9 @@ end
 
 -- The battleground faction of a match and its reputation gain, from match.reputation:
 -- the faction of the match's map and side (Reputation.FactionFor) when the table holds
--- it, otherwise the lowest faction ID the table holds. Both nil when there is none.
+-- it, otherwise the table's only faction ID. Both nil when the table is absent, empty, or
+-- holds several factions none of which is the match's own: guessing one of them could
+-- export another faction's numbers.
 local function reputationOf(match)
 	local reputation = match.reputation
 	if type(reputation) ~= "table" then
@@ -98,15 +100,17 @@ local function reputationOf(match)
 	end
 	local id = Reputation.FactionFor(match.map, match.faction)
 	if id == nil or reputation[id] == nil then
+		local count = 0
 		id = nil
 		for key in pairs(reputation) do
-			if finite(key) ~= nil and (id == nil or key < id) then
+			if finite(key) ~= nil then
 				id = key
+				count = count + 1
 			end
 		end
-	end
-	if id == nil then
-		return nil, nil
+		if count ~= 1 then
+			return nil, nil
+		end
 	end
 	return id, reputation[id]
 end
