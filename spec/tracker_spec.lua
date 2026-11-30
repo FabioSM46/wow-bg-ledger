@@ -965,6 +965,38 @@ describe("match tracker", function()
 			assert.are.same(before, char().matches[1])
 		end)
 
+		-- QUEST_COMPLETE fires for any quest: the match keeps every reading taken up to it,
+		-- and only what arrives after it is no longer the match's (the accepted trade-off).
+		it("keeps the late match reward read up to an unrelated QUEST_COMPLETE", function()
+			bg.reputation = { [889] = 5000 }
+			installReputation()
+			enterBattleground()
+			bg.reputation[889], bg.honor = 5035, 650
+			win()
+			-- The late bonus is in the game, its events not yet seen, when a quest window opens.
+			bg.now, bg.honor, bg.reputation[889] = 1003, 700, 5070
+			game.fire("QUEST_COMPLETE")
+			assert.are.equal(700, char().matches[1].honorAfter)
+			assert.are.same({ [889] = 70 }, char().matches[1].reputation)
+			bg.now, bg.honor = 1010, 760
+			game.fire("CURRENCY_DISPLAY_UPDATE")
+			runTimers()
+			assert.are.equal(700, char().matches[1].honorAfter)
+		end)
+
+		it("does not stop a match whose honor window is already over", function()
+			game.global("BGLedgerDB").settings.debug = true
+			enterBattleground()
+			bg.winner = 0
+			bg.scores = { { "Tester", 1, 1, 1 } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+			bg.now = 1000 + ns.Tracker.HONOR_WINDOW + 1
+			game.fire("QUEST_COMPLETE")
+			for _, line in ipairs(game.chat) do
+				assert.falsy(line:find("stopped settling", 1, true))
+			end
+		end)
+
 		it("settles the next match normally after a turn-in stopped the previous one", function()
 			bg.reputation = { [889] = 5000 }
 			installReputation()

@@ -88,6 +88,21 @@ describe("TurnIns", function()
 			assert.are.same({ [STORMPIKE] = 106 }, TurnIns.Build(before, after, 1, 1).reputation)
 		end)
 
+		it("records no gain, never a negative one, when a reading dropped", function()
+			local before = snapshot({ [AV_MARK] = 3 }, 13410, { [STORMPIKE] = 500, [FROSTWOLF] = 900 })
+			local after = snapshot({ [AV_MARK] = 0 }, 13000, { [STORMPIKE] = 400, [FROSTWOLF] = 1006 })
+			local record = TurnIns.Build(before, after, 8383, 1)
+			assert.is_nil(record.honor)
+			assert.are.same({ [FROSTWOLF] = 106 }, record.reputation)
+		end)
+
+		it("records the plain difference of reputation totals across a standing", function()
+			-- Totals as Tracker.ReadReputation reports them: Revered starts at 42000.
+			local before = snapshot({ [AV_MARK] = 3 }, 100, { [STORMPIKE] = 41950 })
+			local after = snapshot({ [AV_MARK] = 0 }, 175, { [STORMPIKE] = 42056 })
+			assert.are.same({ [STORMPIKE] = 106 }, TurnIns.Build(before, after, 8383, 1).reputation)
+		end)
+
 		it("records an empty reputation when the game reports none", function()
 			local record = TurnIns.Build(snapshot({ [AV_MARK] = 3 }, 100), snapshot({ [AV_MARK] = 0 }, 175), 1, 1)
 			assert.are.same({}, record.reputation)

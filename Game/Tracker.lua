@@ -464,18 +464,32 @@ end
 -- Closes the honor and reputation windows of the last recorded match (issue #69). A mark
 -- turn-in seconds after a match gives honor before QUEST_TURNED_IN and reputation after it
 -- (verified in game): read inside the windows, both would be added to that match. Called on
--- QUEST_COMPLETE, when the turn-in window opens and nothing of the reward has arrived yet;
--- the match keeps what it settled until then. A match recorded later settles normally.
+-- QUEST_COMPLETE, when the turn-in window opens and nothing of the reward has arrived yet.
+--
+-- QUEST_COMPLETE fires for any quest, and for a window closed without turning anything in,
+-- so the stop is kept as narrow as it can be: it acts only while the last match is still
+-- inside HONOR_WINDOW (later it would change nothing), and it first settles the match once
+-- more, so every honor and reputation reading up to this moment is kept. The accepted cost:
+-- a late match reward arriving after this QUEST_COMPLETE is no longer read for that match.
+-- A match recorded later settles normally.
 function Tracker.StopSettling()
 	local store = charStore()
 	if store == nil then
 		return
 	end
 	local last = store.matches[#store.matches]
-	if type(last) == "table" and last ~= stopped then
-		stopped = last
-		log("stopped settling " .. describe(last))
+	if type(last) ~= "table" or last == stopped then
+		return
 	end
+	local endedAt, current = number(last.endedAt), now()
+	if endedAt == nil or current == nil or current - endedAt > Tracker.HONOR_WINDOW then
+		return
+	end
+	if store.open == nil then
+		settleHonor(store)
+	end
+	stopped = last
+	log("stopped settling " .. describe(last))
 end
 
 -- After a recorded match, read the honor once more in case no currency event comes.

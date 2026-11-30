@@ -64,10 +64,12 @@ end
 --
 --   marks       { [itemId] = before - after } for every mark item whose count is a number
 --               in both readings and dropped
---   honor       after.honor - before.honor when both are numbers (0 is a real reading at
---               the honor cap), else nil
+--   honor       after.honor - before.honor when both are numbers and it is not negative
+--               (0 is a real reading at the honor cap), else nil
 --   reputation  { [factionId] = after - before } for every faction read in both readings
---               whose value changed; a faction read only once is left out, never 0
+--               whose value rose; a faction read only once, unchanged or lower is left out.
+--               The values are reputation totals (Tracker.ReadReputation: 40653 in
+--               21000-42000 at Honored), so crossing a standing is still a plain difference
 --   questId     the quest the game reported, or nil when it is not a positive number
 --   at          the time the caller hands in, or nil when it is not a number
 -- The readings are read, never modified.
@@ -89,7 +91,9 @@ function TurnIns.Build(before, after, questId, at)
 	local honor
 	local honorBefore = type(before) == "table" and number(before.honor) or nil
 	local honorAfter = type(after) == "table" and number(after.honor) or nil
-	if honorBefore ~= nil and honorAfter ~= nil then
+	-- A turn-in never takes honor: a drop means honor was spent between the readings, and
+	-- the reward is then unknown (nil), never a negative gain.
+	if honorBefore ~= nil and honorAfter ~= nil and honorAfter >= honorBefore then
 		honor = honorAfter - honorBefore
 	end
 
@@ -97,7 +101,8 @@ function TurnIns.Build(before, after, questId, at)
 	local repAfter = field(after, "reputation")
 	for id, value in pairs(field(before, "reputation")) do
 		local delta = Reputation.Delta(value, repAfter[id])
-		if delta ~= nil and delta ~= 0 then
+		-- Only a gain: a turn-in never lowers a reputation, so a drop is something else.
+		if delta ~= nil and delta > 0 then
 			reputation[id] = delta
 		end
 	end
