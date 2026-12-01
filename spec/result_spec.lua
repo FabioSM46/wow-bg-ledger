@@ -53,6 +53,26 @@ describe("Result", function()
 			assert.is_nil(Result.Classify(nil, "Alliance", nil))
 		end)
 
+		it("classifies an end without a winner as a draw, whatever the faction (issue #103)", function()
+			for _, faction in ipairs({ "Horde", "Alliance", "Neutral" }) do
+				assert.are.equal("draw", Result.Classify(nil, faction, false, true))
+			end
+			assert.are.equal("draw", Result.Classify(nil, nil, nil, true))
+		end)
+
+		it("lets a reported winner and an early leave take precedence over the end", function()
+			assert.are.equal("win", Result.Classify(0, "Horde", false, true))
+			assert.are.equal("loss", Result.Classify(1, "Horde", false, true))
+			assert.are.equal("draw", Result.Classify(2, "Horde", false, true))
+			assert.are.equal("left", Result.Classify(nil, "Horde", true, true))
+		end)
+
+		it("only counts ended when it is exactly true", function()
+			assert.is_nil(Result.Classify(nil, "Horde", false, 1))
+			assert.is_nil(Result.Classify(nil, "Horde", false, "yes"))
+			assert.is_nil(Result.Classify(nil, "Horde", false, false))
+		end)
+
 		it("returns nil for an unknown faction", function()
 			for _, winner in ipairs({ 0, 1, 2 }) do
 				assert.is_nil(Result.Classify(winner, nil, false))

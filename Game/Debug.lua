@@ -162,10 +162,13 @@ local function queueSlots()
 	return DEFAULT_QUEUE_SLOTS
 end
 
--- The values every line carries: winner, queue slots, instance, run time.
+-- The values every line carries: winner, close countdown, queue slots, instance, run time.
+-- expiration is GetBattlefieldInstanceExpiration: the milliseconds until a finished
+-- battleground closes, 0 while it runs (issue #103: the end of a draw).
 function Debug.Context()
 	local parts = {
 		"winner=" .. show(GetBattlefieldWinner),
+		"expiration=" .. show(GetBattlefieldInstanceExpiration),
 		"inInstance=" .. show(IsInInstance),
 		"runTime=" .. show(GetBattlefieldInstanceRunTime),
 	}

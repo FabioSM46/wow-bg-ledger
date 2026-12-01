@@ -214,8 +214,10 @@ function Session.OnEnterBattleground(store, snap)
 	return "opened", match, previous
 end
 
--- The game reported a winner.
---   snap = { winnerRaw, now, runTime, honor, score, reputation }
+-- The game reported the end of the match: a winner, or an end without one.
+--   snap = { winnerRaw, ended, now, runTime, honor, score, reputation }
+-- ended == true with no winnerRaw is a match that ended without a winner: a draw, stored
+-- with winnerRaw nil (Result.Classify, issue #103).
 -- reputation is { [factionId] = value } read after the end: the gain is recorded for each
 -- faction the match has a reading on entering for.
 -- winnerRaw is the number the game reports; any other value is read as no winner.
@@ -233,7 +235,7 @@ function Session.OnMatchEnd(store, snap)
 		return nil
 	end
 	local winnerRaw = number(snap.winnerRaw)
-	local result = Result.Classify(winnerRaw, open.faction, false)
+	local result = Result.Classify(winnerRaw, open.faction, false, snap.ended == true)
 	if result == nil then
 		return nil
 	end

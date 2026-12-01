@@ -29,6 +29,7 @@ describe("/bgl debug", function()
 		"GetItemCount",
 		"GetItemInfo",
 		"GetNumFactions",
+		"GetBattlefieldInstanceExpiration",
 		"GetBattlefieldInstanceRunTime",
 		"GetBattlefieldScore",
 		"GetBattlefieldStatus",
@@ -155,6 +156,9 @@ describe("/bgl debug", function()
 			game.setGlobal("IsInInstance", function()
 				return true, "pvp"
 			end)
+			game.setGlobal("GetBattlefieldInstanceExpiration", function()
+				return 90000
+			end)
 			game.setGlobal("GetBattlefieldInstanceRunTime", function()
 				return 12345
 			end)
@@ -176,6 +180,7 @@ describe("/bgl debug", function()
 			assert.truthy(line:find("winner=(1)", 1, true))
 			assert.truthy(line:find('inInstance=(true, "pvp")', 1, true))
 			assert.truthy(line:find("runTime=(12345)", 1, true))
+			assert.truthy(line:find("expiration=(90000)", 1, true))
 			assert.truthy(line:find('q1=("active", "Warsong Gulch", 7)', 1, true))
 			assert.truthy(line:find('q2=("none", "", 0)', 1, true))
 			assert.falsy(line:find("q3", 1, true))
@@ -203,6 +208,7 @@ describe("/bgl debug", function()
 			assert.truthy(line:find("winner=error", 1, true))
 			assert.truthy(line:find("inInstance=n/a", 1, true))
 			assert.truthy(line:find("runTime=n/a", 1, true))
+			assert.truthy(line:find("expiration=n/a", 1, true))
 			assert.truthy(line:find("status=n/a", 1, true))
 		end)
 	end)
