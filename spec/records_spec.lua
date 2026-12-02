@@ -104,7 +104,7 @@ describe("Records", function()
 		end)
 
 		it("reads the honor from the currency difference first", function()
-			local scored = match({ score = { honorableKills = 1, killingBlows = 1, honorGained = 400 } })
+			local scored = match({ score = { honorableKills = 1, killingBlows = 1, honorGained = 40 } })
 			local currency = match({ honorBefore = 0, honorAfter = 300, score = NIL })
 			local records = Records.Compute({ scored, currency })
 			assert.are.equal(currency, records.mostHonor.match)
