@@ -78,7 +78,8 @@ nothing about matches. This follows D7 and the "No UI library" rule of `AGENTS.m
 
 Supersedes D6. The addon never computes an honor number the game already reports. Amended by
 issue #89: per match, the honor the game credited (the currency difference) comes first and the
-scoreboard value is the fallback.
+scoreboard value is the fallback. Amended by issue #105: the scoreboard value is also a floor,
+so a currency difference cut short by the honor cap is not shown.
 
 - **Per match**, the honor is the honor the game credited for the match: the difference of the
   honor currency, `honorAfter - honorBefore` (`Stats.HonorDelta`), read within the settle window
@@ -96,13 +97,19 @@ scoreboard value is the fallback.
   row but reports no number for it and the `GetBattlefieldScore` row at the same index has the
   player's base name). A missing or non-numeric value stays `nil`, never `0`. Schema v3 records it; older matches keep no value, since their scoreboard is
   gone.
-- `Stats.MatchHonor` uses the currency difference when it is known (both readings are numbers
-  and the difference is not negative) and `score.honorGained` when it is a number otherwise, for
-  a match without a usable currency reading (a currency missing on the client, or a
-  net-negative difference: a reset, or a spend larger than the honor earned, between the two
-  readings); `nil` when neither is known. Accepted residue: a spend smaller than the honor
-  earned, inside the settle window, leaves a positive but understated difference, and that
-  difference is still preferred. A match left early is closed without a scoreboard line
+- `Stats.MatchHonor` returns the larger of the currency difference (when both readings are
+  numbers and the difference is not negative) and `score.honorGained` (when it is a number);
+  either one alone when the other is unknown, `nil` when neither is known. The scoreboard
+  leaves out the end-of-match bonus, so it is a lower bound of the match's honor and the
+  currency difference normally wins. A difference below it was cut short by something
+  outside the match (issue #105): the **honor cap** (25000 on WoW Forever, the currency's
+  `maxQuantity`), seen in game as a match that reached the cap mid-match (currency +211,
+  scoreboard 294) and one that started on it (currency +0, scoreboard 497), or a spend inside
+  the settle window. When the difference is unusable (a currency missing on the client, or a
+  net-negative difference: a reset, or a spend larger than the honor earned), the scoreboard
+  value alone is used. Accepted residue: at the cap, or after a spend, without a scoreboard value
+  the understated difference is still shown, and the scoreboard value misses the bonus. A
+  match left early is closed without a scoreboard line
   (`Session.OnQueueSlotGone` stores no `score`), so its honor is its currency difference under
   either order. Both raw values stay recorded,
   so the change of order needed no migration: only the derived value changed. Every view

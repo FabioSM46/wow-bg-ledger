@@ -73,10 +73,10 @@ describe("History", function()
 		end)
 
 		it("shows the currency delta ahead of the scoreboard honor", function()
-			local score = { killingBlows = 4, honorableKills = 12, deaths = 0, honorGained = 400 }
+			local score = { killingBlows = 4, honorableKills = 12, deaths = 0, honorGained = 40 }
 			assert.are.equal("60", History.FormatRow(full({ score = score }), fakeDate).honor)
 			-- Without a currency reading the scoreboard honor is the fallback.
-			assert.are.equal("400", History.FormatRow(full({ score = score, honorAfter = false }), fakeDate).honor)
+			assert.are.equal("40", History.FormatRow(full({ score = score, honorAfter = false }), fakeDate).honor)
 		end)
 
 		it("shows - for every missing value, never 0", function()

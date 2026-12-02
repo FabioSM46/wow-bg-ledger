@@ -46,12 +46,21 @@ describe("Stats", function()
 			return m
 		end
 
-		it("prefers the currency delta, the honor the game credited, over the scoreboard honor", function()
-			assert.are.equal(50, Stats.MatchHonor(scored(400)))
+		it("prefers the currency delta, the honor the game credited, when it is the larger", function()
+			assert.are.equal(50, Stats.MatchHonor(scored(40)))
+			assert.are.equal(50, Stats.MatchHonor(scored(50)))
 			assert.are.equal(50, Stats.MatchHonor(scored(0)))
-			assert.are.equal(0, Stats.MatchHonor(scored(400, { honorAfter = 100 })))
 			-- An Arathi Basin loss seen in game: the scoreboard said 391, the currency rose 471.
 			assert.are.equal(471, Stats.MatchHonor(scored(391, { honorBefore = 1000, honorAfter = 1471 })))
+		end)
+
+		it("takes the scoreboard honor when the currency delta is below it (issue #105)", function()
+			-- Two Arathi Basin losses seen in game at the 25000 honor cap: the first reached it
+			-- mid-match, the second started on it and the currency did not move at all.
+			assert.are.equal(294, Stats.MatchHonor(scored(294, { honorBefore = 24789, honorAfter = 25000 })))
+			assert.are.equal(497, Stats.MatchHonor(scored(497, { honorBefore = 25000, honorAfter = 25000 })))
+			-- A spend inside the settle window cuts the delta short the same way.
+			assert.are.equal(400, Stats.MatchHonor(scored(400)))
 		end)
 
 		it("is the currency delta without a numeric scoreboard honor", function()
@@ -73,11 +82,11 @@ describe("Stats", function()
 
 		it("reads the currency delta of a match left early too", function()
 			-- Session.OnQueueSlotGone records a left match without a score line, so only the
-			-- delta exists; should a scoreboard honor ever be present, the delta still wins.
+			-- delta exists; should a scoreboard honor ever be present, the same rule applies.
 			assert.are.equal(0, Stats.MatchHonor(match({ result = "left", honorAfter = 100, score = NIL })))
 			assert.are.equal(
-				0,
-				Stats.MatchHonor(scored(400, { result = "left", honorBefore = 1000, honorAfter = 1000 }))
+				120,
+				Stats.MatchHonor(scored(40, { result = "left", honorBefore = 1000, honorAfter = 1120 }))
 			)
 		end)
 
@@ -296,7 +305,7 @@ describe("Stats", function()
 
 		it("sums the honor of each map by the same rule as MatchHonor", function()
 			local scored = match({ map = "Arathi Basin" })
-			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 400 }
+			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 40 }
 			local noCurrency = match({ map = "Arathi Basin", honorAfter = NIL })
 			noCurrency.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 300 }
 			local rows = Stats.ByMap({ scored, noCurrency }, defaults())
