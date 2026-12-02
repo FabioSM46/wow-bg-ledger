@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: BG Ledger
 ## Notes: A permanent record of your battlegrounds: results, honor, marks and statistics.
-## Version: 0.5.0
+## Version: 0.5.1
 ## SavedVariables: BGLedgerDB
 
 # Load order: the dispatcher first (every later file registers through ns.On),
