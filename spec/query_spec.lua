@@ -214,7 +214,7 @@ describe("Query", function()
 					id = 2,
 					honorBefore = 100,
 					honorAfter = 110,
-					score = { killingBlows = 0, honorableKills = 0, deaths = 0, honorGained = 400 },
+					score = { killingBlows = 0, honorableKills = 0, deaths = 0, honorGained = 5 },
 				}),
 				match({
 					id = 3,
@@ -376,12 +376,12 @@ describe("Query", function()
 			assert.are.equal(Stats.MatchHonor, Query.MatchHonor)
 		end)
 
-		it("is honorAfter - honorBefore, else the scoreboard honor", function()
+		it("is honorAfter - honorBefore when it is the larger, else the scoreboard honor", function()
 			local scored = match({ honorBefore = 100, honorAfter = 150 })
-			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 120 }
+			scored.score = { killingBlows = 1, honorableKills = 2, deaths = 3, honorGained = 40 }
 			assert.are.equal(50, Query.MatchHonor(scored))
 			scored.honorAfter = nil
-			assert.are.equal(120, Query.MatchHonor(scored))
+			assert.are.equal(40, Query.MatchHonor(scored))
 			assert.are.equal(50, Query.MatchHonor(match({ honorBefore = 100, honorAfter = 150 })))
 			assert.are.equal(0, Query.MatchHonor(match({ honorBefore = 100, honorAfter = 100 })))
 		end)
