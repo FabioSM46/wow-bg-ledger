@@ -15,6 +15,8 @@ describe("MinimapButton", function()
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Chat.lua",
 		"Views/MinimapButton.lua",

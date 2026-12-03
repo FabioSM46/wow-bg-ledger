@@ -13,6 +13,11 @@
 -- is created per match. The mouse wheel scrolls, and a slim bar on the right shows where
 -- the visible rows sit. Hovering a row shows the full record in the game tooltip.
 --
+-- Reading aids: a thin strip in the colour of the result opens every row, so wins and
+-- losses can be scanned down the left edge; every other row is faintly striped; the header
+-- of the sort column carries a caret, and hovering a header says what the column holds and
+-- that a click sorts by it.
+--
 -- The sort order and the scroll position live in this file only (History.state): they
 -- are not saved, so the stored shape does not change.
 local _, ns = ...
@@ -22,47 +27,92 @@ ns.History = History
 
 local Query = assert(ns.Query, "Logic/Query.lua must be loaded before Views/History.lua")
 local Window = assert(ns.Window, "Views/Window.lua must be loaded before Views/History.lua")
+local Widgets = assert(ns.Widgets, "Views/Widgets.lua must be loaded before Views/History.lua")
 
 -- The columns, in display order. key is the Query.Sort column; descending is the
 -- direction a first click on the header sorts in (largest or newest first for numbers
 -- and dates, alphabetical or win-first for map and result).
+-- hint is what the header's tooltip says the column holds.
 History.COLUMNS = {
-	{ key = "date", label = "Date", width = 112, justify = "LEFT", descending = true },
-	{ key = "map", label = "Map", width = 134, justify = "LEFT", descending = false },
-	{ key = "result", label = "Result", width = 56, justify = "LEFT", descending = false },
-	{ key = "duration", label = "Duration", width = 62, justify = "RIGHT", descending = true },
-	{ key = "honor", label = "Honor", width = 56, justify = "RIGHT", descending = true },
-	{ key = "kb", label = "KB", width = 40, justify = "RIGHT", descending = true },
-	{ key = "hk", label = "HK", width = 40, justify = "RIGHT", descending = true },
-	{ key = "deaths", label = "Deaths", width = 50, justify = "RIGHT", descending = true },
+	{ key = "date", label = "Date", width = 124, justify = "LEFT", descending = true, hint = "When the match ended" },
+	{ key = "map", label = "Map", width = 176, justify = "LEFT", descending = false, hint = "The battleground" },
+	{
+		key = "result",
+		label = "Result",
+		width = 64,
+		justify = "LEFT",
+		descending = false,
+		hint = "Win, loss, draw or left early",
+	},
+	{
+		key = "duration",
+		label = "Duration",
+		width = 72,
+		justify = "RIGHT",
+		descending = true,
+		hint = "Minutes and seconds",
+	},
+	{
+		key = "honor",
+		label = "Honor",
+		width = 68,
+		justify = "RIGHT",
+		descending = true,
+		hint = "Honor gained in the match",
+	},
+	{ key = "kb", label = "KB", width = 52, justify = "RIGHT", descending = true, hint = "Killing blows" },
+	{ key = "hk", label = "HK", width = 52, justify = "RIGHT", descending = true, hint = "Honorable kills" },
+	{ key = "deaths", label = "Deaths", width = 62, justify = "RIGHT", descending = true, hint = "Deaths" },
 }
 
 -- The columns in the account scope: the same, plus Character after Date, with Map and
 -- the numbers narrowed so the table still fits the content frame. Character is not
 -- sortable (sortable = false): Query.Sort sorts the records, which do not carry it.
 History.ACCOUNT_COLUMNS = {
-	{ key = "date", label = "Date", width = 112, justify = "LEFT", descending = true },
-	{ key = "character", label = "Character", width = 90, justify = "LEFT", sortable = false },
-	{ key = "map", label = "Map", width = 96, justify = "LEFT", descending = false },
-	{ key = "result", label = "Result", width = 48, justify = "LEFT", descending = false },
-	{ key = "duration", label = "Duration", width = 56, justify = "RIGHT", descending = true },
-	{ key = "honor", label = "Honor", width = 50, justify = "RIGHT", descending = true },
-	{ key = "kb", label = "KB", width = 40, justify = "RIGHT", descending = true },
-	{ key = "hk", label = "HK", width = 40, justify = "RIGHT", descending = true },
-	{ key = "deaths", label = "Deaths", width = 44, justify = "RIGHT", descending = true },
+	{ key = "date", label = "Date", width = 124, justify = "LEFT", descending = true, hint = "When the match ended" },
+	{ key = "character", label = "Character", width = 120, justify = "LEFT", sortable = false, hint = "Who played it" },
+	{ key = "map", label = "Map", width = 132, justify = "LEFT", descending = false, hint = "The battleground" },
+	{
+		key = "result",
+		label = "Result",
+		width = 54,
+		justify = "LEFT",
+		descending = false,
+		hint = "Win, loss, draw or left early",
+	},
+	{
+		key = "duration",
+		label = "Duration",
+		width = 64,
+		justify = "RIGHT",
+		descending = true,
+		hint = "Minutes and seconds",
+	},
+	{
+		key = "honor",
+		label = "Honor",
+		width = 58,
+		justify = "RIGHT",
+		descending = true,
+		hint = "Honor gained in the match",
+	},
+	{ key = "kb", label = "KB", width = 40, justify = "RIGHT", descending = true, hint = "Killing blows" },
+	{ key = "hk", label = "HK", width = 40, justify = "RIGHT", descending = true, hint = "Honorable kills" },
+	{ key = "deaths", label = "Deaths", width = 52, justify = "RIGHT", descending = true, hint = "Deaths" },
 }
 
 History.MISSING = "-"
 History.DATE_FORMAT = "%Y-%m-%d %H:%M"
-History.MAX_ROWS = 15
+History.MAX_ROWS = 20
 History.ROW_HEIGHT = 20
-History.HEADER_HEIGHT = 20
+History.HEADER_HEIGHT = 22
 History.SCROLL_STEP = 3
 History.BAR_WIDTH = 4
 History.MIN_THUMB = 12
--- The arrow after the active header: plain characters every client font has.
-History.ARROW_DOWN = " v"
-History.ARROW_UP = " ^"
+-- The strip in the colour of the result at the start of every row, and the room it takes.
+History.STRIP_WIDTH = 3
+History.INSET = 8
+History.SORT_HINT = "Click to sort; click again to reverse."
 
 -- The labels and colour keys of the results; draws and early leaves share the neutral
 -- colour (AGENTS.md: colour signals state).
@@ -237,14 +287,26 @@ function History.NextSort(state, key)
 	return { column = key, descending = entry.descending, offset = 0 }
 end
 
--- A header's text: the label, with an arrow when it is the active sort column.
-function History.HeaderLabel(key, state)
-	local entry = column(key)
-	local label = entry and entry.label or tostring(key)
-	if type(state) == "table" and state.column == key then
-		return label .. (state.descending and History.ARROW_DOWN or History.ARROW_UP)
+-- The caret of a header: "down" or "up" when it is the active sort column (down for
+-- descending), nil otherwise.
+function History.HeaderCaret(key, state)
+	if type(state) ~= "table" or state.column ~= key then
+		return nil
 	end
-	return label
+	return state.descending and "down" or "up"
+end
+
+-- A header's tooltip: its title and lines. An unsortable column does not offer the sort.
+function History.HeaderHint(key)
+	local entry = column(key)
+	if entry == nil then
+		return tostring(key), {}
+	end
+	local lines = {}
+	if entry.sortable ~= false then
+		lines[1] = History.SORT_HINT
+	end
+	return entry.hint or entry.label, lines
 end
 
 -- The first row shown (0-based), clamped so the pool never runs past either end:
@@ -305,44 +367,15 @@ local function gameDate()
 	return nil
 end
 
-local function tooltip()
-	if type(GameTooltip) == "table" and type(GameTooltip.SetOwner) == "function" then
-		return GameTooltip
-	end
-	return nil
-end
-
 local function showTooltip(row)
-	local tip = tooltip()
-	if tip == nil or row.match == nil then
+	if row.match == nil then
 		return
 	end
 	local title, lines = History.TooltipLines(row.match, gameDate(), row.character)
-	tip:SetOwner(row, "ANCHOR_RIGHT")
-	tip:ClearLines()
-	-- Only r, g, b: AddLine's fourth argument is the wrap flag, not an alpha.
-	local lr, lg, lb = ns.ColorRGBA("muted")
-	local vr, vg, vb = ns.ColorRGBA("text")
-	tip:AddLine(title, vr, vg, vb)
-	for _, line in ipairs(lines) do
-		if type(tip.AddDoubleLine) == "function" then
-			tip:AddDoubleLine(line[1], line[2], lr, lg, lb, vr, vg, vb)
-		else
-			tip:AddLine(line[1] .. ": " .. line[2], vr, vg, vb)
-		end
-	end
-	tip:Show()
+	Widgets.ShowTip(row, title, lines)
 end
 
-local function hideTooltip(row)
-	local tip = tooltip()
-	if tip == nil then
-		return
-	end
-	if type(tip.IsOwned) ~= "function" or tip:IsOwned(row) then
-		tip:Hide()
-	end
-end
+local hideTooltip = Widgets.HideTip
 
 local function cell(parent)
 	local fontString = Window.FontString(parent)
@@ -356,7 +389,7 @@ end
 local function placeCell(fontString, parent, entry, x, height)
 	fontString:ClearAllPoints()
 	fontString:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 2, 0)
-	fontString:SetSize(entry.width - 4, height)
+	fontString:SetSize(entry.width - 6, height)
 	fontString:SetJustifyH(entry.justify)
 	fontString:Show()
 end
@@ -400,11 +433,20 @@ local function draw()
 				row.cells[entry.key]:SetText(cells[entry.key])
 			end
 			Window.PaintText(row.cells.result, cells.resultColor or "text")
+			Window.PaintTexture(row.strip, cells.resultColor or "track")
 			row:Show()
 		end
 	end
 	for _, entry in ipairs(view.columns) do
-		view.headers[entry.key].label:SetText(History.HeaderLabel(entry.key, state))
+		local button = view.headers[entry.key]
+		local direction = History.HeaderCaret(entry.key, state)
+		Window.PaintText(button.label, direction and "text" or "muted")
+		if direction ~= nil then
+			button.caret:SetDirection(direction)
+			button.caret:Show()
+		else
+			button.caret:Hide()
+		end
 	end
 	placeThumb()
 	-- The record under the cursor may have changed: show the new one.
@@ -433,20 +475,27 @@ local function onWheel(_, delta)
 end
 
 -- A header button for a column; layout() places it. An unsortable column has no click
--- and no highlight.
+-- and no highlight. The caret sits after the label of a left-aligned column and before
+-- the label of a right-aligned one, so it never covers the text.
 local function header(frame, entry)
 	local button = CreateFrame("Button", nil, frame)
 	if entry.sortable ~= false then
-		local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-		highlight:SetAllPoints(button)
-		Window.PaintTexture(highlight, "highlight")
+		Widgets.Fill(button, "HIGHLIGHT", "highlight")
 		button:SetScript("OnClick", function()
 			History.state = History.NextSort(History.state, entry.key)
 			Window.Refresh()
 		end)
 	end
 	button.label = cell(button)
+	button.label:SetText(entry.label)
 	Window.PaintText(button.label, "muted")
+	button.caret = Widgets.Caret(button, "down", "accent")
+	button.caret:Hide()
+	button:SetScript("OnEnter", function(self)
+		local title, lines = History.HeaderHint(entry.key)
+		Widgets.ShowTip(self, title, lines, "ANCHOR_TOP")
+	end)
+	button:SetScript("OnLeave", hideTooltip)
 	return button
 end
 
@@ -454,9 +503,13 @@ end
 local function poolRow(frame, index)
 	local row = CreateFrame("Button", nil, frame)
 	row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(History.HEADER_HEIGHT + (index - 1) * History.ROW_HEIGHT))
-	local highlight = row:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetAllPoints(row)
-	Window.PaintTexture(highlight, "highlight")
+	if index % 2 == 0 then
+		Widgets.Fill(row, "BACKGROUND", "stripe")
+	end
+	Widgets.Fill(row, "HIGHLIGHT", "highlight")
+	row.strip = row:CreateTexture(nil, "ARTWORK")
+	row.strip:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
+	row.strip:SetSize(History.STRIP_WIDTH, History.ROW_HEIGHT - 4)
 	row.cells = {}
 	for _, entry in ipairs(History.ACCOUNT_COLUMNS) do
 		row.cells[entry.key] = cell(row)
@@ -492,7 +545,7 @@ end
 -- Places the headers and the row cells for a column set and hides the others.
 local function layout(columns)
 	view.columns = columns
-	local shown, x = {}, 0
+	local shown, x = {}, History.INSET
 	for _, entry in ipairs(columns) do
 		shown[entry.key] = true
 		local button = view.headers[entry.key]
@@ -500,7 +553,14 @@ local function layout(columns)
 		button:SetPoint("TOPLEFT", view.frame, "TOPLEFT", x, 0)
 		button:SetSize(entry.width, History.HEADER_HEIGHT)
 		button:Show()
-		placeCell(button.label, button, entry, 0, History.HEADER_HEIGHT)
+		placeCell(button.label, button, entry, 0, History.HEADER_HEIGHT - 2)
+		button.caret:ClearAllPoints()
+		if entry.justify == "RIGHT" then
+			-- Right-aligned text ends at the column's edge: the caret goes at its start.
+			button.caret:SetPoint("LEFT", button, "LEFT", 0, 0)
+		else
+			button.caret:SetPoint("RIGHT", button, "RIGHT", -6, 0)
+		end
 		for _, row in ipairs(view.pool) do
 			placeCell(row.cells[entry.key], row, entry, x, History.ROW_HEIGHT)
 		end
@@ -529,6 +589,12 @@ function History.Build(frame, ctx)
 		view.pool[index] = poolRow(frame, index)
 	end
 	layout(History.Columns(ctx and ctx.scope))
+
+	-- A line between the column titles and the rows.
+	view.rule = frame:CreateTexture(nil, "ARTWORK")
+	view.rule:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(History.HEADER_HEIGHT - 2))
+	view.rule:SetSize((ctx and ctx.width) or Window.ContentSize(), 1)
+	Window.PaintTexture(view.rule, "border")
 
 	view.track = frame:CreateTexture(nil, "BACKGROUND")
 	view.track:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -History.HEADER_HEIGHT)

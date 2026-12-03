@@ -15,6 +15,8 @@ describe("ChartsTab", function()
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Charts.lua",
 		"Views/ChartsTab.lua",
@@ -276,13 +278,13 @@ describe("ChartsTab", function()
 			local made = countHandles()
 			ns.Window.Show()
 			ns.Window.Select("charts")
-			button("W/L").scripts.OnClick()
+			button("Wins / Losses").scripts.OnClick()
 			assert.are.same({ bars = 1, stacked = 1 }, made)
 			local text = shown()
 			-- The W/L axis tops at 5 (3 games, rounded to a readable step); no percent axis.
 			assert.falsy(text:find("100%", 1, true))
 			button("Winrate").scripts.OnClick()
-			button("W/L").scripts.OnClick()
+			button("Wins / Losses").scripts.OnClick()
 			assert.are.same({ bars = 1, stacked = 1 }, made)
 			button("Honor").scripts.OnClick()
 			button("Marks").scripts.OnClick()
