@@ -1367,11 +1367,13 @@ cmd_pr_check_label() {
 
 # ── is-ready-to-merge — Exit 0 if frozen rule met ───────────────────────────
 
-# The base branch a merge may never target. #217 made merging into `develop` the AI's call;
-# the repository owner later extended that authorization to stacked non-main feature bases.
-# Merging into `main` is not authorized, and a deny rule cannot express that difference —
+# The release branch: a merge into it must be asked for by name. #217 made merging into
+# `develop` the AI's call; the repository owner later extended that authorization to stacked
+# non-main feature bases, and then to `main` itself for a release the user asked for. An
+# ordinary merge must still never land there, and a deny rule cannot express that difference —
 # `gh pr merge <n>` names no branch, because the base is a property of the pull request
-# rather than of the command line. So the check has to read the base and refuse.
+# rather than of the command line. So the check has to read the base, and merge into the
+# release branch only when the caller passed `--release`.
 #
 # **This is a guard against an accident, not a sandbox, and the distinction is the whole
 # reason it is allowed to exist here.** `gh pr merge` and `gh api -X PUT …/merge` both
@@ -1385,9 +1387,9 @@ MERGE_FORBIDDEN_BASE="${MERGE_FORBIDDEN_BASE:-main}"
 
 cmd_pr_merge() {
   local pr="${1:-}"
-  [ -n "$pr" ] || die "usage: pr-merge <pr> [--head <sha>] [--base-head <sha>] [--squash|--merge|--rebase]"
+  [ -n "$pr" ] || die "usage: pr-merge <pr> [--release] [--head <sha>] [--base-head <sha>] [--squash|--merge|--rebase]"
   shift
-  local method="--squash" expected_head="" expected_base_head=""
+  local method="" expected_head="" expected_base_head="" release=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --head)
@@ -1404,7 +1406,11 @@ cmd_pr_merge() {
         method="$1"
         shift
         ;;
-      *) die "unknown merge option '${1}' (expected --head <sha>, --base-head <sha>, --squash, --merge or --rebase)" ;;
+      --release)
+        release=1
+        shift
+        ;;
+      *) die "unknown merge option '${1}' (expected --release, --head <sha>, --base-head <sha>, --squash, --merge or --rebase)" ;;
     esac
   done
   if [ -n "$expected_head" ] && [[ ! "$expected_head" =~ ^[0-9a-fA-F]{40}$ ]]; then
@@ -1424,8 +1430,21 @@ cmd_pr_merge() {
   fi
   [ -n "$base" ] || die "empty base branch for PR #${pr} — refusing to merge"
 
+  # The release branch is merged only by saying so. A merge into it without `--release` is
+  # refused, so that a PR whose base turns out to be the release branch is never merged by a
+  # caller that meant an ordinary merge; and `--release` on any other base is refused too, so
+  # that the flag cannot be passed habitually. The two bases also differ in method: a release
+  # keeps its merge commit (the release PRs so far), everything else is squashed.
   if [ "$base" = "$MERGE_FORBIDDEN_BASE" ]; then
-    die "PR #${pr} targets '${base}'. Merging into '${MERGE_FORBIDDEN_BASE}' is human-only (#217) — refusing."
+    if [ "$release" -ne 1 ]; then
+      die "PR #${pr} targets '${base}'. Merging into '${MERGE_FORBIDDEN_BASE}' is a release: it needs --release, when the user asked for a release — refusing."
+    fi
+    [ -n "$method" ] || method="--merge"
+  else
+    if [ "$release" -eq 1 ]; then
+      die "PR #${pr} targets '${base}', not '${MERGE_FORBIDDEN_BASE}': --release is only for a release merge — refusing."
+    fi
+    [ -n "$method" ] || method="--squash"
   fi
 
   # `--match-head-commit` atomically protects the PR head. GitHub exposes no matching
@@ -1854,9 +1873,10 @@ Commands:
                                        the truncation cap for that replay only
   pr-check-label <pr> <label>          Exit 0 present, 1 absent, 2 undetermined
   is-ready-to-merge <pr>              Exit 0 if frozen rule met
-  pr-merge <pr> [--head <sha>] [--base-head <sha>] [method]
-                                       Merge a PR; refuses base 'main', optionally binds
-                                       the head/base, and fails closed on unreadable state
+  pr-merge <pr> [--release] [--head <sha>] [--base-head <sha>] [method]
+                                       Merge a PR; base 'main' only with --release (a
+                                       release the user asked for), optionally binds the
+                                       head/base, and fails closed on unreadable state
   iteration-advance                   Advance completion-driven iteration ceremonies
 
 Frozen acceptance rule for READY TO MERGE:

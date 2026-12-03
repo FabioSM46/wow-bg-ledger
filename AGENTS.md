@@ -175,13 +175,17 @@ and a dedicated scanner (for example gitleaks).
   addon needs none; a local one can still hold a real key.
 - **No tool signatures**: no agent `Co-Authored-By` trailers, no
   "Generated with ..." in PRs, no `claude.ai/code/session_…` links in messages.
-- **NEVER push or merge to `main`**: `main` is the release branch and stays human only. The AI
-  must never run `git push origin main` nor merge a PR into `main`. PRs targeting `main` are
-  allowed; the human does the merge.
+- **`main` is the release branch: it changes only through a release.** The AI never runs
+  `git push origin main`, and never merges into `main` as part of ordinary work: an issue, a
+  fix, an iteration or a `/process-pr` loop ends on `develop`. **When the user asks for a
+  release, that request covers the whole release**: the version PR into `develop`, the release
+  PR from `develop` into `main`, its merge, the `v*` tag and the publication of the draft
+  release. No separate permission is needed for each step. See "Release" below.
 - **Merging into bases other than `main` is up to the AI**, at its own judgement. `READY TO
   MERGE` is a signal to read, not a precondition. The merge is done with
-  **`bash scripts/gh-automation.sh pr-merge <pr>`**, which refuses a `main` base by name and
-  fails closed on an unreadable base. See "What actually stops a merge" below.
+  **`bash scripts/gh-automation.sh pr-merge <pr>`**, which refuses a `main` base unless it is
+  called with `--release` and fails closed on an unreadable base. See "What actually stops a
+  merge" below.
 - **Isolation with git worktree**: every change and every git operation happens in an isolated
   `git worktree`, never in the main folder. Use
   `<parent-folder>/wow-bg-ledger-issue-<number>` when the work is tied to an issue; if there is
@@ -304,8 +308,11 @@ base invalidates the read.
 `git push origin main` because the command names the ref. **`gh pr merge <n>` names no
 branch**: the base is a property of the PR, so no `Bash(...)` prefix tells a merge into
 `develop` from one into `main`. In its place there is `pr-merge`, which reads `baseRefName` and
-refuses `main`, failing closed on an empty or unreadable base without attempting the merge
-(`scripts/test/pr-merge-guard.test.sh`).
+merges into `main` only when called with `--release`, failing closed on an empty or unreadable
+base without attempting the merge; `--release` on any other base is refused too, so the flag
+cannot be passed out of habit (`scripts/test/pr-merge-guard.test.sh`). The flag says "this is
+the release the user asked for": the skills never pass it, and nothing but a release request
+from the user justifies it.
 
 **It stops an accident, not a decision.** `gh pr merge` and
 `gh api -X PUT repos/OWNER/REPO/pulls/N/merge` bypass the helper, and nothing stops an agent that
@@ -504,9 +511,25 @@ Two traps:
 before building. It then builds `BGLedger-<version>.zip` with `scripts/package-addon.sh`, which
 refuses a tag that does not match the `## Version:` line of `BGLedger.toc`, and creates a
 **draft release** with the zip; if the draft already exists it replaces the zip, while an already
-published release is never touched. Publishing stays human. Only the job that creates the
-draft has `contents: write`. The zip holds a single `BGLedger/` folder, the shape addon managers
-expect when they install from a GitHub release.
+published release is never touched. The workflow itself publishes nothing. Only the job that
+creates the draft has `contents: write`. The zip holds a single `BGLedger/` folder, the shape
+addon managers expect when they install from a GitHub release.
+
+**A release is done on request, end to end.** When the user asks for a release the AI:
+
+1. sets the new version (`## Version:` in `BGLedger.toc`, `README.md`, `ROADMAP.md`) with a
+   PR into `develop`, and merges it;
+2. opens the release PR from `develop` into `main` (`Release <version>`), where every CI job
+   runs, and waits for a green `ci-gate`;
+3. merges it with `bash scripts/gh-automation.sh pr-merge <pr> --release --head <observed-sha>`,
+   which keeps the merge commit;
+4. tags that merge commit `v<version>` and pushes the tag, which starts `release.yml`;
+5. reads the draft (the zip is there and holds one `BGLedger/` folder), writes its notes from
+   the changes since the previous tag, and publishes it.
+
+Each step waits for the one before it; a red check or a failed privacy script stops the
+release where it is. Without a request for a release none of this happens: finished work waits
+on `develop`.
 
 Actions are pinned by full SHA with the release label, and checkout does not
 persist credentials (`scripts/test/actions-hardening.test.sh`).
