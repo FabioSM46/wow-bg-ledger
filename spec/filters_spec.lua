@@ -340,6 +340,16 @@ describe("Filters", function()
 			Window.Select("history")
 			assert.is_true(ui.buttons.period:IsVisible())
 			assert.is_true(ui.count:IsVisible())
+
+			-- Reset is offered only for a filter that is on screen.
+			Window.filter.period = "30days"
+			Window.Refresh()
+			assert.is_true(ui.reset:IsVisible())
+			Window.Select("trends")
+			assert.is_false(ui.reset:IsShown())
+			Window.filter.result = "win"
+			Window.Refresh()
+			assert.is_true(ui.reset:IsVisible())
 			assert.are.equal(0, #game.errors)
 		end)
 

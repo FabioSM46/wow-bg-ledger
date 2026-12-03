@@ -269,11 +269,12 @@ local function refresh(frame, ctx)
 		return
 	end
 	local follows = ctx and ctx.tabFilters
-	local x, any, partial = 0, false, false
+	local x, any, partial, active = 0, false, false, false
 	for _, kind in ipairs(Filters.KINDS) do
 		local button = ui.buttons[kind]
 		if follows == nil or follows[kind] then
 			any = true
+			active = active or Filters.Active(state, kind)
 			local text, color = Filters.Label(kind, Filters.Current(state, kind))
 			button.label:SetText(text)
 			button:SetActive(Filters.Active(state, kind))
@@ -290,7 +291,9 @@ local function refresh(frame, ctx)
 			button:Hide()
 		end
 	end
-	if any and Filters.Active(state) then
+	-- Reset is offered for the filters on screen: a filter this tab does not follow is not
+	-- something to undo from here.
+	if active then
 		ui.reset:ClearAllPoints()
 		ui.reset:SetPoint("LEFT", frame, "LEFT", x, 0)
 		ui.reset:Show()
