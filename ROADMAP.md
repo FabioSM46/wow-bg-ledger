@@ -146,7 +146,7 @@ WoW has no built-in chart widget, so the addon draws its own:
 - [x] Reputation earned per match with the battleground's faction
 - [x] Goals tab: honor and reputation targets, progress and projections (`/bgl goal`)
 - [x] Mark turn-ins recorded with the marks spent and the honor and reputation the game gave,
-  shown in the Overview tab and in `/bgl`
+  shown in the Summary tab (Overview since v0.6) and in `/bgl`
 
 ## v0.6 — Window rework
 
