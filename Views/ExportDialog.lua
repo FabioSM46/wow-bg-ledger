@@ -27,6 +27,7 @@ ns.ExportDialog = ExportDialog
 local Export = assert(ns.Export, "Logic/Export.lua must be loaded before Views/ExportDialog.lua")
 local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Views/ExportDialog.lua")
 local Window = assert(ns.Window, "Views/Window.lua must be loaded before Views/ExportDialog.lua")
+local Widgets = assert(ns.Widgets, "Views/Widgets.lua must be loaded before Views/ExportDialog.lua")
 assert(ns.Slash, "Game/Slash.lua must be loaded before Views/ExportDialog.lua")
 
 ExportDialog.FORMATS = { "csv", "json" }
@@ -38,7 +39,7 @@ ExportDialog.NO_MATCH = "No match to export for these filters."
 ExportDialog.TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 ExportDialog.BUTTON_WIDTH = 60
-ExportDialog.EXPORT_WIDTH = 80
+ExportDialog.EXPORT_WIDTH = 72
 ExportDialog.ROW_HEIGHT = 22
 ExportDialog.SCROLLBAR_WIDTH = 24
 
@@ -108,21 +109,9 @@ local function formatTime(at)
 	return date(ExportDialog.TIME_FORMAT, at)
 end
 
--- A flat button labelled text, in the window's button style.
+-- A button labelled label, in the window's button style.
 local function button(parent, width, label)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(width, ExportDialog.ROW_HEIGHT)
-	b.active = b:CreateTexture(nil, "BACKGROUND")
-	b.active:SetAllPoints(b)
-	Window.PaintTexture(b.active, "tabActive")
-	local highlight = b:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetAllPoints(b)
-	Window.PaintTexture(highlight, "highlight")
-	b.label = Window.FontString(b)
-	b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
-	b.label:SetText(label)
-	Window.PaintText(b.label, "text")
-	return b
+	return Widgets.Button(parent, width, ExportDialog.ROW_HEIGHT, label)
 end
 
 -- Focuses the box (when focus is true) and selects all its text, so Ctrl+C copies
@@ -144,15 +133,7 @@ local function selectAll(focus)
 end
 
 local function paintFormats()
-	for key, b in pairs(dialog.formats) do
-		if key == format then
-			b.active:Show()
-			Window.PaintText(b.label, "text")
-		else
-			b.active:Hide()
-			Window.PaintText(b.label, "muted")
-		end
-	end
+	dialog.picker:Select(format)
 end
 
 -- Fills the dialog from a window refresh context.
@@ -220,20 +201,25 @@ local function build(content)
 	background:SetAllPoints(frame)
 	Window.PaintTexture(background, "background")
 
-	dialog = { frame = frame, formats = {} }
+	dialog = { frame = frame }
 
 	local title = Window.FontString(frame, "GameFontNormal")
 	title:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -4)
 	title:SetText(ExportDialog.TITLE)
 
+	local items = {}
 	for index, key in ipairs(ExportDialog.FORMATS) do
-		local b = button(frame, ExportDialog.BUTTON_WIDTH, ExportDialog.LABELS[key])
-		b:SetPoint("TOPLEFT", frame, "TOPLEFT", 60 + (index - 1) * (ExportDialog.BUTTON_WIDTH + 4), 0)
-		b:SetScript("OnClick", function()
-			ExportDialog.SetFormat(key)
-		end)
-		dialog.formats[key] = b
+		items[index] = { key = key, label = ExportDialog.LABELS[key] }
 	end
+	dialog.picker = Widgets.Segmented(frame, items, {
+		width = ExportDialog.BUTTON_WIDTH,
+		height = ExportDialog.ROW_HEIGHT,
+		onSelect = function(key)
+			ExportDialog.SetFormat(key)
+		end,
+	})
+	dialog.picker.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", 60, 0)
+	dialog.formats = dialog.picker.buttons
 
 	local close = button(frame, ExportDialog.BUTTON_WIDTH, ExportDialog.CLOSE)
 	close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
@@ -385,7 +371,8 @@ local function ensureButton()
 		return
 	end
 	exportButton = button(frame, ExportDialog.EXPORT_WIDTH, ExportDialog.TITLE)
-	exportButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -Window.PADDING, -(Window.TITLE_HEIGHT + Window.PADDING))
+	-- In the tab row, a little above the line under it.
+	exportButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -Window.PADDING, -(Window.TITLE_HEIGHT + Window.GAP - 2))
 	exportButton:SetScript("OnClick", function()
 		if ExportDialog.IsShown() then
 			ExportDialog.Close()

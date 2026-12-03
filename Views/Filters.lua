@@ -1,17 +1,21 @@
--- Views/Filters.lua — the filter bar under the tab buttons: map, result and period, shared
--- by every tab, so history, summary and charts always describe the same games.
+-- Views/Filters.lua — the filter bar under the tab row: map, result and period, shared
+-- by the tabs, so the overview, the history and the maps always describe the same games.
 --
--- Views layer: it keeps the current filter and wires the buttons; Logic/Query.lua does the
+-- Views layer: it keeps the current filter and wires the controls; Logic/Query.lua does the
 -- filtering (Query.Apply, Query.PeriodRange) and lists the maps (Query.Maps). The filter
 -- lives in Window.filter, in memory only: it is not saved, so it is "All" after a /reload.
 --
 --   Window.filter = { map = <name or nil>, result = <"win"|"loss"|"draw"|"left" or nil>,
 --                     period = <"all"|"today"|"week"|"30days"> }
 --
--- Each filter is a cycle button (dropdowns are deprecated in modern clients and unverified
--- on 16001): left click shows the next choice, right click the previous one. "Reset" puts
--- every filter back to All. The pure helpers (Next, Options, Label, QueryFilter, Apply,
--- Validate) take plain data and are tested with busted; only Register touches frames.
+-- Each filter is a dropdown: a click opens the list of its choices (Views/Menu.lua), the
+-- current one marked, and a click on a choice picks it. A filter that is not on "All" is
+-- painted as active, "Reset" appears only while one is, and the right end of the bar says
+-- how many matches are shown out of how many. A tab that follows only some filters gets only
+-- those (Window.TabFilters): the others are hidden instead of sitting there doing nothing,
+-- and a tab that follows none gets one sentence saying so. The pure helpers (Options, Items,
+-- Label, Active, CountText, QueryFilter, Apply, Validate) take plain data and are tested
+-- with busted; only the frame code at the bottom touches frames.
 local _, ns = ...
 
 local Filters = {}
@@ -19,11 +23,13 @@ ns.Filters = Filters
 
 local Query = assert(ns.Query, "Logic/Query.lua must be loaded before Views/Filters.lua")
 local Window = assert(ns.Window, "Views/Window.lua must be loaded before Views/Filters.lua")
+local Widgets = assert(ns.Widgets, "Views/Widgets.lua must be loaded before Views/Filters.lua")
+local Menu = assert(ns.Menu, "Views/Menu.lua must be loaded before Views/Filters.lua")
 
--- The "All" choice of every cycle: a value no map name or result key can equal.
+-- The "All" choice of every filter: a value no map name or result key can equal.
 Filters.ALL = false
 
--- The choices of each filter, in the order the buttons cycle them ("all" first).
+-- The choices of each filter, in the order the lists show them ("all" first).
 Filters.KINDS = { "map", "result", "period" }
 Filters.RESULTS = { "win", "loss", "draw", "left" }
 Filters.PERIODS = { "all", "today", "week", "30days" }
@@ -36,32 +42,10 @@ local PERIOD_LABELS = { all = "All time", today = "Today", week = "This week", [
 local RESULT_COLORS = { win = "win", loss = "loss", draw = "neutral", left = "neutral" }
 
 Filters.RESET = "Reset"
-Filters.HINT = "Left click: next. Right click: previous."
+-- Shown in place of the controls on a tab that follows no filter.
+Filters.NOTE = "Filters do not apply to this tab: it reads every match of the scope shown."
 
 -- Pure helpers ---------------------------------------------------------------------------
-
--- The choice after current in options (step 1) or before it (step -1), wrapping at
--- both ends. A current value that is not among the options gives the first one, so a
--- choice that no longer exists falls back to All. options is a dense, non-empty array.
-function Filters.Next(options, current, step)
-	local count = #options
-	if count == 0 then
-		return nil
-	end
-	local index
-	for i = 1, count do
-		if options[i] == current then
-			index = i
-			break
-		end
-	end
-	if index == nil then
-		return options[1]
-	end
-	-- Only the direction counts: a negative step goes back one choice, anything else forward.
-	step = (type(step) == "number" and step < 0) and -1 or 1
-	return options[(index - 1 + step) % count + 1]
-end
 
 -- The choices of a filter, "All" first (Filters.ALL, or "all" for the period). The map
 -- choices come from the recorded matches. Returns a new dense array.
@@ -83,7 +67,7 @@ function Filters.Options(kind, matches)
 	return options
 end
 
--- The value the cycle compares for a filter of state: Filters.ALL for "any".
+-- The choice of a filter in state: Filters.ALL for "any".
 function Filters.Current(state, kind)
 	local value = type(state) == "table" and state[kind] or nil
 	if kind == "period" then
@@ -95,7 +79,7 @@ function Filters.Current(state, kind)
 	return value
 end
 
--- Stores a choice made by the cycle into state (Filters.ALL and "all" are stored as nil
+-- Stores a choice into state (Filters.ALL and "all" are stored as nil
 -- for map and result, as "all" for the period).
 function Filters.Set(state, kind, value)
 	if kind == "period" then
@@ -112,22 +96,65 @@ function Filters.Reset(state)
 	state.map, state.result, state.period = nil, nil, "all"
 end
 
--- The button text of a filter ("Map: Warsong Gulch") and the colour key of its choice. A
+-- The text of a choice ("All", "Warsong Gulch", "Win", "This week") and its colour key. A
 -- pipe in a map name is escaped: a font string would read it as the start of an escape.
-function Filters.Label(kind, value)
-	local title = Filters.TITLES[kind] or tostring(kind)
-	local text, color = "All", "text"
+local function choiceText(kind, value)
 	if kind == "period" then
-		text = PERIOD_LABELS[value] or PERIOD_LABELS.all
-	elseif value ~= Filters.ALL and value ~= nil then
-		if kind == "result" then
-			text = RESULT_LABELS[value] or tostring(value)
-			color = RESULT_COLORS[value] or "text"
-		else
-			text = string.gsub(tostring(value), "|", "||")
-		end
+		return PERIOD_LABELS[value] or PERIOD_LABELS.all, "text"
 	end
-	return title .. ": " .. text, color
+	if value == Filters.ALL or value == nil then
+		return "All", "text"
+	end
+	if kind == "result" then
+		return RESULT_LABELS[value] or tostring(value), RESULT_COLORS[value] or "text"
+	end
+	return (string.gsub(tostring(value), "|", "||")), "text"
+end
+
+-- The button text of a filter ("Map: Warsong Gulch") and the colour key of its choice.
+function Filters.Label(kind, value)
+	local text, color = choiceText(kind, value)
+	return (Filters.TITLES[kind] or tostring(kind)) .. ": " .. text, color
+end
+
+-- The lines of a filter's list, for Menu.Open: { { value, text, color, checked } }, All
+-- first, the current choice of state checked.
+function Filters.Items(kind, matches, state)
+	local current = Filters.Current(state, kind)
+	local items = {}
+	for i, value in ipairs(Filters.Options(kind, matches)) do
+		local text, color = choiceText(kind, value)
+		items[i] = { value = value, text = text, color = color, checked = value == current }
+	end
+	return items
+end
+
+-- True when a filter of state keeps only some matches (it is not on All); without kind,
+-- when any filter does.
+function Filters.Active(state, kind)
+	if kind == nil then
+		for _, each in ipairs(Filters.KINDS) do
+			if Filters.Active(state, each) then
+				return true
+			end
+		end
+		return false
+	end
+	local current = Filters.Current(state, kind)
+	if kind == "period" then
+		return current ~= "all"
+	end
+	return current ~= Filters.ALL
+end
+
+-- "12 of 40 matches", or "40 matches" when every one is shown.
+function Filters.CountText(shown, total)
+	shown = type(shown) == "number" and shown or 0
+	total = type(total) == "number" and total or 0
+	if shown >= total then
+		return string.format("%d match%s", total, total == 1 and "" or "es")
+	end
+	return string.format("%d of %d matches", shown, total)
 end
 
 -- The Query.Apply filter of state: { map, result, from, to }. now and dateTable are the
@@ -180,9 +207,9 @@ end
 
 -- Frames -------------------------------------------------------------------------------
 
-Filters.WIDTHS = { map = 230, result = 130, period = 150 }
-Filters.RESET_WIDTH = 60
-Filters.GAP = 4
+Filters.WIDTHS = { map = 210, result = 120, period = 160 }
+Filters.RESET_WIDTH = 56
+Filters.GAP = 6
 
 local function clock()
 	if type(time) ~= "function" then
@@ -195,80 +222,90 @@ local function clock()
 	return now, date("*t", now)
 end
 
-local function showHint(button)
-	if type(GameTooltip) ~= "table" or type(GameTooltip.SetOwner) ~= "function" then
-		return
-	end
-	GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
-	GameTooltip:SetText(Filters.HINT)
-	GameTooltip:Show()
-end
-
-local function hideHint()
-	if type(GameTooltip) == "table" and type(GameTooltip.Hide) == "function" then
-		GameTooltip:Hide()
-	end
-end
-
-local function makeButton(parent, width, x)
-	local button = CreateFrame("Button", nil, parent)
-	button:SetSize(width, Window.FILTER_HEIGHT - 2)
-	button:SetPoint("LEFT", parent, "LEFT", x, 0)
-	local background = button:CreateTexture(nil, "BACKGROUND")
-	background:SetAllPoints(button)
-	Window.PaintTexture(background, "tabActive")
-	local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetAllPoints(button)
-	Window.PaintTexture(highlight, "highlight")
-	button.label = Window.FontString(button)
-	button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-	button.label:SetWidth(width - 8)
-	return button
-end
-
--- The bar's frames, kept for the refresh (and the specs): { buttons = { kind -> button }, reset }.
+-- The bar's frames, kept for the refresh (and the specs):
+-- { buttons = { kind -> dropdown }, reset, count, note }.
 Filters.ui = nil
 
 local function build(frame)
 	local ui = { buttons = {} }
-	local x = 0
 	for _, kind in ipairs(Filters.KINDS) do
-		local button = makeButton(frame, Filters.WIDTHS[kind], x)
-		x = x + Filters.WIDTHS[kind] + Filters.GAP
-		button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		button:SetScript("OnClick", function(_, mouseButton)
-			local step = mouseButton == "RightButton" and -1 or 1
+		local button = Widgets.Dropdown(frame, Filters.WIDTHS[kind], Window.FILTER_HEIGHT)
+		button:SetScript("OnClick", function(self)
 			local state = Window.filter
-			local options = Filters.Options(kind, Window.GetMatches())
-			Filters.Set(state, kind, Filters.Next(options, Filters.Current(state, kind), step))
-			Window.Refresh()
+			Menu.Toggle(self, Filters.Items(kind, Window.GetMatches(), state), function(value)
+				Filters.Set(state, kind, value)
+				Window.Refresh()
+			end, self.menuWidth)
 		end)
-		button:SetScript("OnEnter", showHint)
-		button:SetScript("OnLeave", hideHint)
 		ui.buttons[kind] = button
 	end
-	ui.reset = makeButton(frame, Filters.RESET_WIDTH, x)
-	ui.reset.label:SetText(Filters.RESET)
-	Window.PaintText(ui.reset.label, "muted")
+	ui.reset = Widgets.Button(frame, Filters.RESET_WIDTH, Window.FILTER_HEIGHT, Filters.RESET)
 	ui.reset:SetScript("OnClick", function()
+		Menu.Close()
 		Filters.Reset(Window.filter)
 		Window.Refresh()
 	end)
+	ui.count = Widgets.FontString(frame, "GameFontHighlightSmall")
+	ui.count:SetPoint("RIGHT", frame, "RIGHT", 0, 0)
+	ui.count:SetJustifyH("RIGHT")
+	Widgets.PaintText(ui.count, "muted")
+	ui.note = Widgets.FontString(frame, "GameFontHighlightSmall")
+	ui.note:SetPoint("LEFT", frame, "LEFT", 0, 0)
+	ui.note:SetJustifyH("LEFT")
+	Widgets.PaintText(ui.note, "muted")
+	ui.note:SetText(Filters.NOTE)
+	ui.note:Hide()
 	Filters.ui = ui
 end
 
 -- Runs before the tabs read the filtered matches: a filter that no longer applies is put
--- back to All here, so the tabs never show a choice the bar cannot display.
-local function refresh(_, ctx)
+-- back to All here, so the tabs never show a choice the bar cannot display. Then the bar
+-- shows the filters the selected tab follows (ctx.tabFilters; all of them without it).
+local function refresh(frame, ctx)
 	local state = Window.filter
 	Filters.Validate(state, ctx and ctx.matches or Window.GetMatches())
-	if Filters.ui == nil then
+	local ui = Filters.ui
+	if ui == nil then
 		return
 	end
-	for kind, button in pairs(Filters.ui.buttons) do
-		local text, color = Filters.Label(kind, Filters.Current(state, kind))
-		button.label:SetText(text)
-		Window.PaintText(button.label, color)
+	local follows = ctx and ctx.tabFilters
+	local x, any, partial = 0, false, false
+	for _, kind in ipairs(Filters.KINDS) do
+		local button = ui.buttons[kind]
+		if follows == nil or follows[kind] then
+			any = true
+			local text, color = Filters.Label(kind, Filters.Current(state, kind))
+			button.label:SetText(text)
+			button:SetActive(Filters.Active(state, kind))
+			Widgets.PaintText(button.label, color)
+			button:ClearAllPoints()
+			button:SetPoint("LEFT", frame, "LEFT", x, 0)
+			button:Show()
+			x = x + Filters.WIDTHS[kind] + Filters.GAP
+		else
+			partial = true
+			if Menu.Owner() == button then
+				Menu.Close()
+			end
+			button:Hide()
+		end
+	end
+	if any and Filters.Active(state) then
+		ui.reset:ClearAllPoints()
+		ui.reset:SetPoint("LEFT", frame, "LEFT", x, 0)
+		ui.reset:Show()
+	else
+		ui.reset:Hide()
+	end
+	if any then
+		ui.note:Hide()
+	else
+		ui.note:Show()
+	end
+	-- The count describes what every filter keeps: it is shown only where all of them apply.
+	ui.countShown = any and not partial
+	if not ui.countShown then
+		ui.count:Hide()
 	end
 end
 
@@ -277,4 +314,13 @@ Window.RegisterFilterBar(build, refresh)
 Window.SetMatchFilter(function(matches)
 	local now, dateTable = clock()
 	return Filters.Apply(matches, Window.filter, now, dateTable)
+end)
+-- After the matches are filtered: how many of them the tabs show.
+Window.OnRefresh(function(ctx)
+	local ui = Filters.ui
+	if ui == nil or not ui.countShown then
+		return
+	end
+	ui.count:SetText(Filters.CountText(#(ctx.filtered or {}), #(ctx.matches or {})))
+	ui.count:Show()
 end)

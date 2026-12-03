@@ -14,6 +14,8 @@ describe("Window", function()
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Chat.lua",
 	}
@@ -32,8 +34,13 @@ describe("Window", function()
 		game.fire("ADDON_LOADED", "BGLedger")
 	end
 
+	-- The History tab is the saved one, so a spec that watches a tab watches the one shown.
 	local function store(matches, open)
-		return { schemaVersion = 2, chars = { [KEY] = { matches = matches or {}, open = open } } }
+		return {
+			schemaVersion = 2,
+			chars = { [KEY] = { matches = matches or {}, open = open } },
+			settings = { window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" } },
+		}
 	end
 
 	local function bgl(message)
@@ -138,7 +145,7 @@ describe("Window", function()
 			Window.RegisterFilterBar(nil, nil)
 			local width2, height2 = Window.ContentSize()
 			assert.are.equal(width, width2)
-			assert.are.equal(height - Window.FILTER_HEIGHT, height2)
+			assert.are.equal(height - Window.FILTER_HEIGHT - Window.GAP, height2)
 		end)
 
 		it("keeps the alpha without SetColorTexture", function()
@@ -231,16 +238,38 @@ describe("Window", function()
 				end
 				assert.is_true(found, key)
 			end
-			assert.are.equal("BG Ledger: Character", labels[1])
+			assert.are.equal("BG Ledger", labels[1])
+			assert.are.equal("Overview", Window.LABELS.summary)
+			assert.are.equal("Maps", Window.LABELS.charts)
+		end)
+
+		it("underlines only the selected tab", function()
+			start(store({}))
+			Window.Show()
+			local function tab(label)
+				for _, frame in ipairs(game.frames) do
+					if frame.label ~= nil and frame.label.text == label then
+						return frame
+					end
+				end
+			end
+			assert.is_true(tab("History").isActive)
+			assert.is_true(tab("History").active:IsShown())
+			assert.is_false(tab("Overview").active:IsShown())
+			tab("Overview").scripts.OnClick(tab("Overview"))
+			assert.are.equal("summary", Window.Selected())
+			assert.is_true(tab("Overview").active:IsShown())
+			assert.is_false(tab("History").active:IsShown())
 		end)
 
 		it("lays out the five tab buttons inside the window's width", function()
 			start(store({}))
-			assert.are.same({ "history", "summary", "charts", "trends", "goals" }, Window.TABS)
+			assert.are.same({ "summary", "history", "charts", "trends", "goals" }, Window.TABS)
 			assert.are.equal("Trends", Window.LABELS.trends)
 			assert.are.equal("Goals", Window.LABELS.goals)
-			local right = Window.PADDING + #Window.TABS * (Window.TAB_WIDTH + 4) - 4
-			assert.is_true(right <= Window.WIDTH - Window.PADDING)
+			-- The Export button sits at the right end of the same row.
+			local right = Window.PADDING + #Window.TABS * Window.TAB_WIDTH
+			assert.is_true(right <= Window.WIDTH - Window.PADDING - 80)
 		end)
 
 		it("reads a saved trends tab back as the selected tab", function()
@@ -331,7 +360,7 @@ describe("Window", function()
 			db.settings = { window = { point = "NOWHERE", x = "a", tab = "gone" } }
 			start(db)
 			Window.Show()
-			assert.are.equal("history", Window.Selected())
+			assert.are.equal("summary", Window.Selected())
 			local point, _, relativePoint, x, y = root():GetPoint(1)
 			assert.are.same({ "CENTER", "CENTER", 0, 0 }, { point, relativePoint, x, y })
 		end)
@@ -408,6 +437,33 @@ describe("Window", function()
 
 			Window.SetMatchFilter(nil)
 			assert.are.equal(2, #history.ctx.filtered)
+		end)
+
+		it("tells the filter bar which filters the selected tab follows", function()
+			start(store({ match("Warsong Gulch", "win") }))
+			assert.are.same({ map = true, result = true, period = true }, Window.TabFilters("history"))
+			local history = spyTab("history")
+			spyTab("trends", { ownMatches = true, filters = { "map", "result" } })
+			local goals = spyTab("goals", { filters = false })
+			assert.are.same({ map = true, result = true, period = true }, Window.TabFilters("history"))
+			assert.are.same({ map = true, result = true }, Window.TabFilters("trends"))
+			assert.are.same({}, Window.TabFilters("goals"))
+			-- Anything but false or a list means every filter.
+			spyTab("charts", { filters = "all" })
+			assert.are.same({ map = true, result = true, period = true }, Window.TabFilters("charts"))
+
+			local seen = {}
+			Window.RegisterFilterBar(nil, function(_, ctx)
+				seen[#seen + 1] = { ctx.tab, ctx.tabFilters }
+			end)
+			Window.Show()
+			assert.are.same({ "history", { map = true, result = true, period = true } }, seen[#seen])
+			assert.are.equal("history", history.ctx.tab)
+			Window.Select("goals")
+			assert.are.same({ "goals", {} }, seen[#seen])
+			assert.are.same({}, goals.ctx.tabFilters)
+			Window.Select("trends")
+			assert.are.same({ "trends", { map = true, result = true } }, seen[#seen])
 		end)
 
 		it("leaves an empty filter to a tab that picks its own matches", function()
@@ -524,30 +580,24 @@ describe("Window", function()
 			return db
 		end
 
-		-- The scope button: the Button child of the window whose label names a scope.
-		local function scopeButton()
+		-- A button of the scope switch, by its label.
+		local function scopeButton(label)
 			for _, frame in ipairs(game.frames) do
-				if frame.kind == "Button" and frame.parent == root() and frame.label ~= nil then
-					local text = frame.label.text
-					if text == Window.SCOPE_LABELS.character or text == Window.SCOPE_LABELS.account then
-						return frame
-					end
+				if frame.kind == "Button" and frame.label ~= nil and frame.label.text == label then
+					return frame
 				end
 			end
 			return nil
 		end
 
-		it("cycles through Account.SCOPES and names the scope in the title", function()
+		it("names whose matches are shown next to the title", function()
 			start(store({}))
-			assert.are.equal("account", Window.NextScope("character"))
-			assert.are.equal("character", Window.NextScope("account"))
-			assert.are.equal("character", Window.NextScope("nope"))
-			assert.are.equal("BG Ledger: Character", Window.TitleText("character", 3))
-			assert.are.equal("BG Ledger: Account — 1 character", Window.TitleText("account", 1))
-			assert.are.equal("BG Ledger: Account — 3 characters", Window.TitleText("account", 3))
-			assert.are.equal("BG Ledger: Account — 0 characters", Window.TitleText("account", nil))
-			assert.truthy(Window.ScopeHint("character"):find("every character", 1, true))
-			assert.truthy(Window.ScopeHint("account"):find("this character only", 1, true))
+			assert.are.equal("Tester-Realm", Window.ScopeText("character", "Tester-Realm", 3))
+			assert.are.equal("A||b-Realm", Window.ScopeText("character", "A|b-Realm", 3))
+			assert.are.equal("this character", Window.ScopeText("character", nil, 3))
+			assert.are.equal("account: 1 character", Window.ScopeText("account", "Tester-Realm", 1))
+			assert.are.equal("account: 3 characters", Window.ScopeText("account", "Tester-Realm", 3))
+			assert.are.equal("account: 0 characters", Window.ScopeText("account", nil, nil))
 		end)
 
 		it("starts on the character scope and refuses an unknown one", function()
@@ -596,21 +646,25 @@ describe("Window", function()
 			assert.are.same({}, game.errors)
 		end)
 
-		it("switches with the title-bar button and shows the scope in the title", function()
+		it("offers both scopes in the title bar, the shown one selected, and names it", function()
 			start(twoCharacters())
 			spyTab("history")
 			Window.Show()
-			local button = scopeButton()
-			assert.is_not_nil(button)
-			assert.are.equal("Character", button.label.text)
-			assert.are.equal("BG Ledger: Character", texts(root(), true)[1])
+			local character, account = scopeButton("This character"), scopeButton("Account")
+			assert.is_not_nil(character)
+			assert.is_not_nil(account)
+			assert.is_true(character.isActive)
+			assert.is_false(account.isActive)
+			assert.are.equal("BG Ledger", texts(root(), true)[1])
+			assert.are.equal(KEY, texts(root(), true)[2])
 
-			button.scripts.OnClick(button)
+			account.scripts.OnClick(account)
 			assert.are.equal("account", Window.Scope())
-			assert.are.equal("Account", button.label.text)
-			assert.are.equal("BG Ledger: Account — 2 characters", texts(root(), true)[1])
+			assert.is_true(account.isActive)
+			assert.is_false(character.isActive)
+			assert.are.equal("account: 2 characters", texts(root(), true)[2])
 
-			button.scripts.OnClick(button)
+			character.scripts.OnClick(character)
 			assert.are.equal("character", Window.Scope())
 			assert.are.same({}, game.errors)
 		end)
@@ -622,7 +676,7 @@ describe("Window", function()
 			spyTab("history")
 			Window.Show()
 			assert.truthy(visibleText():find(Window.EMPTY, 1, true))
-			local button = scopeButton()
+			local button = scopeButton("Account")
 			assert.is_true(button:IsVisible())
 			button.scripts.OnClick(button)
 			assert.is_nil(visibleText():find(Window.EMPTY, 1, true))
@@ -631,7 +685,7 @@ describe("Window", function()
 		it("hides the button with unusable saved data", function()
 			start({ schemaVersion = 99 })
 			Window.Show()
-			assert.is_false(scopeButton():IsShown())
+			assert.is_false(scopeButton("Account"):IsVisible())
 		end)
 
 		it("keeps the scope in memory only: nothing saved, back to character after a reload", function()

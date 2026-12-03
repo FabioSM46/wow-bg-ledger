@@ -7,14 +7,14 @@
 -- GoalsTab.Data and the cycle helpers take plain data and are tested with busted; only
 -- build and refresh at the bottom create frames and read the game.
 --
---   top     two cycle buttons: the honor target (the presets of GoalsTab.HONOR_PRESETS) and
---           the reputation faction (automatic, then the battleground factions the character
---           can see). Both write through Schema.GoalSettings, so they persist like
---           /bgl goal; a right click goes back one choice
---   left    the Honor block      right   the Reputation block
---           each: the current value, the goal, a thin progress bar, what is left, the pace,
---           the estimate and the basis of the pace. Without enough data a block says so
---           instead of showing a number.
+--   two panels side by side, Honor on the left and Reputation on the right. Each one has
+--   its own choice in its top right corner, so it is plain what the choice changes: the
+--   honor target (the presets of GoalsTab.HONOR_PRESETS) and the reputation faction
+--   (automatic, then the battleground factions the character can see). A click opens the
+--   list of choices (Views/Menu.lua); both write through Schema.GoalSettings, so they
+--   persist like /bgl goal. Under the title: a progress bar with its percentage, then the
+--   current value, the goal, what is left, the pace and the estimate, and at the bottom the
+--   basis of the pace. Without enough data a panel says so instead of showing a number.
 --
 -- The paces follow the window's scope (this character or the whole account); the current
 -- honor and reputation are always the current character's, and each block says so.
@@ -23,7 +23,8 @@
 --
 -- The window shell (Views/Window.lua) handles unusable saved data, no match yet and the
 -- match in progress. The tab registers with ownMatches: it reads ctx.matches, not the
--- filtered ones, so the filter bar neither changes the paces nor hides the tab.
+-- filtered ones, so the filter bar neither changes the paces nor hides the tab; and with
+-- filters = false, so the bar says the filters do not apply instead of offering them.
 local _, ns = ...
 
 local GoalsTab = {}
@@ -34,25 +35,27 @@ local Reputation = assert(ns.Reputation, "Logic/Reputation.lua must be loaded be
 local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Views/GoalsTab.lua")
 local Account = assert(ns.Account, "Logic/Account.lua must be loaded before Views/GoalsTab.lua")
 local Window = assert(ns.Window, "Views/Window.lua must be loaded before Views/GoalsTab.lua")
-local Filters = assert(ns.Filters, "Views/Filters.lua must be loaded before Views/GoalsTab.lua")
+local Widgets = assert(ns.Widgets, "Views/Widgets.lua must be loaded before Views/GoalsTab.lua")
+local Menu = assert(ns.Menu, "Views/Menu.lua must be loaded before Views/GoalsTab.lua")
 
--- The honor targets the cycle button goes through, in order.
+-- The honor targets the list offers, in order.
 GoalsTab.HONOR_PRESETS = { 25000, 15000, 10000 }
 
--- The faction cycle's first choice: no faction set, Reputation.DefaultFaction picks it.
+-- The faction list's first choice: no faction set, Reputation.DefaultFaction picks it.
 GoalsTab.AUTO = "auto"
+GoalsTab.AUTO_LABEL = "Automatic"
 
-GoalsTab.NOTE = "Filter bar: not used here"
-
--- Geometry (pixels). Two blocks side by side, each half the content width; the longest
--- block is about 14 lines and the bar, well inside the content height with the filter bar.
-GoalsTab.LINE_HEIGHT = 14
-GoalsTab.BUTTON_HEIGHT = 18
-GoalsTab.HONOR_WIDTH = 150
-GoalsTab.FACTION_WIDTH = 230
-GoalsTab.GAP = 6
-GoalsTab.BAR_HEIGHT = 6
-GoalsTab.LABEL_WIDTH = 150
+-- Geometry (pixels). Two panels side by side, each half the content width; the longest
+-- one is about 14 lines and the bar, well inside the content height with the filter bar.
+GoalsTab.LINE_HEIGHT = 18
+GoalsTab.NOTE_HEIGHT = 14
+GoalsTab.BUTTON_HEIGHT = 20
+GoalsTab.HONOR_WIDTH = 130
+GoalsTab.FACTION_WIDTH = 220
+GoalsTab.GAP = 8
+GoalsTab.INSET = 12
+GoalsTab.BAR_HEIGHT = 10
+GoalsTab.PANEL_HEIGHT = 380
 
 local SCOPE_WORDS = { character = "this character", account = "every character of the account" }
 
@@ -87,6 +90,14 @@ local function day(dateOf, ts)
 		return nil
 	end
 	return string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+end
+
+-- "42%" for a fraction of the progress bar, or nil without one.
+local function percentText(value)
+	if not isNumber(value) then
+		return nil
+	end
+	return string.format("%d%%", math.floor(value * 100 + 0.5))
 end
 
 -- A fraction in [0, 1] for the progress bar, or nil when it cannot be read.
@@ -163,7 +174,7 @@ end
 
 -- The Honor block. input as in GoalsTab.Data.
 local function honorBlock(input, goals, rate)
-	local block = { title = "Honor", rows = {}, notes = {} }
+	local block = { title = "Honor", heading = "Honor", rows = {}, notes = {} }
 	local current, target = input.honor, goals.honorTarget
 	if not isNumber(current) then
 		block.message = "The game reports no honor value yet."
@@ -215,9 +226,10 @@ local function reputationBlock(input, goals, rate)
 	else
 		name = "no faction"
 	end
-	local block = { title = "Reputation: " .. name, rows = {}, notes = {} }
+	local block = { title = "Reputation: " .. name, heading = "Reputation", choice = name, rows = {}, notes = {} }
 	if input.automatic then
 		block.title = block.title .. " (automatic)"
+		block.choice = name .. " (automatic)"
 	end
 	if id == nil then
 		block.message = "No battleground faction for this character."
@@ -306,7 +318,9 @@ end
 --   scope        "character" or "account", for the basis line
 -- }
 -- Returns { honor = block, reputation = block }, each
---   { title, rows = { { label, text, color? } }, bar (0-1 or nil), message?, notes }
+--   { title, heading, choice?, rows = { { label, text, color? } }, bar (0-1 or nil),
+--     barText ("42%" or nil), message?, notes }
+-- heading is the panel's title and choice what its dropdown shows (the reputation's faction);
 -- message is the sentence a block shows when it cannot give a number (not enough data,
 -- goal reached, nothing reported); notes are the muted basis lines.
 function GoalsTab.Data(input)
@@ -316,13 +330,17 @@ function GoalsTab.Data(input)
 		goals = { honorTarget = Schema.DEFAULT_HONOR_TARGET, standing = goals.standing, faction = goals.faction }
 	end
 	local rate = Projection.MatchesPerDay(input.matches, input.now, Projection.DEFAULT_DAYS)
-	return {
+	local data = {
 		honor = honorBlock(input, goals, rate),
 		reputation = reputationBlock(input, goals, rate),
 	}
+	data.honor.choice = "Target: " .. whole(goals.honorTarget)
+	data.honor.barText = percentText(data.honor.bar)
+	data.reputation.barText = percentText(data.reputation.bar)
+	return data
 end
 
--- The choices of the faction cycle: GoalsTab.AUTO, then every battleground faction (both
+-- The choices of the faction list: GoalsTab.AUTO, then every battleground faction (both
 -- sides, Reputation.MAPS order) for which visible(id) is true, the ones the character can
 -- see. Pure.
 function GoalsTab.FactionOptions(visible)
@@ -338,41 +356,85 @@ function GoalsTab.FactionOptions(visible)
 	return options
 end
 
--- The cycle buttons: each writes the next choice into db.settings.goals through
--- Schema.GoalSettings, so it persists like /bgl goal and is repaired (and the honor target
--- capped to maxHonor) the same way. step < 0 goes back one choice. A current value outside
--- the choices goes to the first one. Each returns the new value, or nil when db is not a
--- table. CycleFaction takes the choices of GoalsTab.FactionOptions and returns GoalsTab.AUTO
--- for the automatic faction.
-function GoalsTab.CycleHonor(db, step, maxHonor)
+-- The honor targets the list offers: the presets the game's cap allows (every one without a
+-- readable cap; the cap itself when it is below them all), plus the current target when it
+-- is none of them (set with /bgl goal honor), largest first. Pure.
+function GoalsTab.HonorOptions(current, maxHonor)
+	local capped = isNumber(maxHonor) and maxHonor >= 1
+	local options, seen = {}, {}
+	local function add(value)
+		if isNumber(value) and value >= 1 and not seen[value] then
+			seen[value] = true
+			options[#options + 1] = value
+		end
+	end
+	for _, preset in ipairs(GoalsTab.HONOR_PRESETS) do
+		if not capped or preset <= maxHonor then
+			add(preset)
+		end
+	end
+	if #options == 0 and capped then
+		add(math.floor(maxHonor))
+	end
+	add(current)
+	table.sort(options, function(a, b)
+		return a > b
+	end)
+	return options
+end
+
+-- The lines of the two lists, for Menu.Open: { { value, text, checked } }. nameOf(id) names
+-- a faction (nil: "faction <id>"); a pipe in a name is escaped.
+function GoalsTab.HonorItems(current, maxHonor)
+	local items = {}
+	for i, value in ipairs(GoalsTab.HonorOptions(current, maxHonor)) do
+		items[i] = { value = value, text = whole(value), checked = value == current }
+	end
+	return items
+end
+
+function GoalsTab.FactionItems(options, current, nameOf)
+	if current == nil then
+		current = GoalsTab.AUTO
+	end
+	local items = {}
+	for i, value in ipairs(options or { GoalsTab.AUTO }) do
+		local text = GoalsTab.AUTO_LABEL
+		if value ~= GoalsTab.AUTO then
+			local name = type(nameOf) == "function" and nameOf(value) or nil
+			if type(name) == "string" and name ~= "" then
+				text = string.gsub(name, "|", "||")
+			else
+				text = "faction " .. tostring(value)
+			end
+		end
+		items[i] = { value = value, text = text, checked = value == current }
+	end
+	return items
+end
+
+-- The choices write into db.settings.goals through Schema.GoalSettings, so they persist
+-- like /bgl goal and are repaired (and the honor target capped to maxHonor) the same way.
+-- Each returns the value the settings hold afterwards, or nil when db is not a table.
+-- SetFaction takes GoalsTab.AUTO for the automatic faction and returns it for one.
+function GoalsTab.SetHonor(db, value, maxHonor)
 	local goals = Schema.GoalSettings(db, maxHonor)
 	if goals == nil then
 		return nil
 	end
-	-- The presets above the game's cap are left out, so the cycle never stalls on the cap;
-	-- with a cap below every preset, the cap itself is the only choice.
-	local presets = {}
-	for _, preset in ipairs(GoalsTab.HONOR_PRESETS) do
-		if not isNumber(maxHonor) or maxHonor < 1 or preset <= maxHonor then
-			presets[#presets + 1] = preset
-		end
+	if isNumber(value) then
+		goals.honorTarget = value
 	end
-	if #presets == 0 then
-		presets = { math.floor(maxHonor) }
-	end
-	goals.honorTarget = Filters.Next(presets, goals.honorTarget, step)
 	goals = Schema.GoalSettings(db, maxHonor)
 	return goals.honorTarget
 end
 
-function GoalsTab.CycleFaction(db, step, options, maxHonor)
+function GoalsTab.SetFaction(db, choice, maxHonor)
 	local goals = Schema.GoalSettings(db, maxHonor)
 	if goals == nil then
 		return nil
 	end
-	local current = goals.faction == nil and GoalsTab.AUTO or goals.faction
-	local choice = Filters.Next(options or { GoalsTab.AUTO }, current, step)
-	if choice == GoalsTab.AUTO then
+	if choice == GoalsTab.AUTO or choice == nil then
 		goals.faction = nil
 	else
 		goals.faction = choice
@@ -383,151 +445,127 @@ end
 
 -- Drawing ------------------------------------------------------------------------------
 
--- frame -> { honorButton, factionButton, note, blocks = { honor, reputation } }, each block
--- { title, lines = { { label, value } }, track, bar, message, notes }. Kept per frame so a
--- second build on the same frame reuses what the first one made.
+-- frame -> { panels = { honor, reputation } }, each panel { frame, heading, choice (the
+-- dropdown), track, bar, percent, lines = { { label, value } }, message, notes }. Kept per
+-- frame so a second build on the same frame reuses what the first one made.
 local states = {}
 
-local function noWrap(fontString)
-	if type(fontString.SetWordWrap) == "function" then
-		fontString:SetWordWrap(false)
-	end
-end
-
-local function newButton(frame, width)
-	local button = CreateFrame("Button", nil, frame)
-	button:SetSize(width, GoalsTab.BUTTON_HEIGHT)
-	local background = button:CreateTexture(nil, "BACKGROUND")
-	background:SetAllPoints(button)
-	Window.PaintTexture(background, "tabActive")
-	local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetAllPoints(button)
-	Window.PaintTexture(highlight, "highlight")
-	button.label = Window.FontString(button, "GameFontHighlightSmall")
-	button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-	Window.PaintText(button.label, "text")
-	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	return button
-end
-
-local function newText(frame, color)
-	local text = Window.FontString(frame, "GameFontHighlightSmall")
-	text:SetJustifyH("LEFT")
-	noWrap(text)
+local function newText(parent, color, justify)
+	local text = Window.FontString(parent, "GameFontHighlightSmall")
+	text:SetJustifyH(justify or "LEFT")
+	Widgets.NoWrap(text)
 	Window.PaintText(text, color or "text")
 	text:Hide()
 	return text
 end
 
-local function newBlock(frame, x, width)
-	local block = { x = x, width = width, lines = {}, notes = {} }
-	block.title = Window.FontString(frame, "GameFontNormal")
-	block.title:SetJustifyH("LEFT")
-	block.title:SetWidth(width)
-	noWrap(block.title)
-	block.title:Hide()
-	block.track = frame:CreateTexture(nil, "BACKGROUND")
-	Window.PaintTexture(block.track, "track")
-	block.track:Hide()
-	block.bar = frame:CreateTexture(nil, "ARTWORK")
-	Window.PaintTexture(block.bar, "neutral")
-	block.bar:Hide()
-	block.message = Window.FontString(frame, "GameFontHighlightSmall")
-	block.message:SetJustifyH("LEFT")
-	block.message:SetWidth(width)
-	Window.PaintText(block.message, "muted")
-	block.message:Hide()
-	return block
+local function at(region, parent, x, y)
+	region:ClearAllPoints()
+	region:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
 end
 
-local function hideBlock(block)
-	block.title:Hide()
-	block.track:Hide()
-	block.bar:Hide()
-	block.message:Hide()
-	for _, entry in ipairs(block.lines) do
-		entry.label:Hide()
-		entry.value:Hide()
+local function newPanel(frame, x, width, choiceWidth)
+	local panel = { width = width, inner = width - 2 * GoalsTab.INSET, lines = {}, notes = {} }
+	panel.frame = CreateFrame("Frame", nil, frame)
+	panel.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", x, 0)
+	panel.frame:SetSize(width, GoalsTab.PANEL_HEIGHT)
+	Widgets.Fill(panel.frame, "BACKGROUND", "panel")
+	Widgets.Border(panel.frame, "border")
+
+	panel.heading = Window.FontString(panel.frame, "GameFontNormal")
+	panel.heading:SetPoint("TOPLEFT", panel.frame, "TOPLEFT", GoalsTab.INSET, -(GoalsTab.INSET + 3))
+	panel.choice = Widgets.Dropdown(panel.frame, choiceWidth, GoalsTab.BUTTON_HEIGHT, { small = true })
+	panel.choice:SetPoint("TOPRIGHT", panel.frame, "TOPRIGHT", -GoalsTab.INSET, -GoalsTab.INSET)
+
+	panel.track = panel.frame:CreateTexture(nil, "BORDER")
+	Window.PaintTexture(panel.track, "track")
+	panel.bar = panel.frame:CreateTexture(nil, "ARTWORK")
+	Window.PaintTexture(panel.bar, "accent")
+	panel.percent = newText(panel.frame, "text", "RIGHT")
+	panel.percent:SetWidth(40)
+
+	panel.message = Window.FontString(panel.frame, "GameFontHighlightSmall")
+	panel.message:SetJustifyH("LEFT")
+	panel.message:SetWidth(panel.inner)
+	Window.PaintText(panel.message, "text")
+	panel.message:Hide()
+	return panel
+end
+
+local function drawPanel(panel, data)
+	local parent, x = panel.frame, GoalsTab.INSET
+	panel.heading:SetText(data.heading or data.title)
+	panel.choice.label:SetText(data.choice or "")
+
+	local y = GoalsTab.INSET + GoalsTab.BUTTON_HEIGHT + GoalsTab.GAP
+	panel.track:Hide()
+	panel.bar:Hide()
+	panel.percent:Hide()
+	if data.bar ~= nil then
+		-- The bar leaves room for its percentage on the right.
+		local length = panel.inner - 44
+		at(panel.track, parent, x, y)
+		panel.track:SetSize(length, GoalsTab.BAR_HEIGHT)
+		panel.track:Show()
+		local filled = math.floor(length * data.bar + 0.5)
+		if filled > 0 then
+			at(panel.bar, parent, x, y)
+			panel.bar:SetSize(filled, GoalsTab.BAR_HEIGHT)
+			panel.bar:Show()
+		end
+		at(panel.percent, parent, x + length + 4, y - 1)
+		panel.percent:SetText(data.barText or "")
+		panel.percent:Show()
+		y = y + GoalsTab.BAR_HEIGHT + GoalsTab.GAP
 	end
-	for _, note in ipairs(block.notes) do
-		note:Hide()
-	end
-end
-
-local function hideAll(state)
-	state.honorButton:Hide()
-	state.factionButton:Hide()
-	state.note:Hide()
-	hideBlock(state.blocks.honor)
-	hideBlock(state.blocks.reputation)
-end
-
-local function at(text, frame, x, y)
-	text:ClearAllPoints()
-	text:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
-end
-
-local function drawBlock(frame, block, data, top)
-	local y = top
-	at(block.title, frame, block.x, y)
-	block.title:SetText(data.title)
-	block.title:Show()
-	y = y + GoalsTab.LINE_HEIGHT + 2
 
 	for i, row in ipairs(data.rows) do
-		local entry = block.lines[i]
+		local entry = panel.lines[i]
 		if entry == nil then
-			entry = { label = newText(frame, "muted"), value = newText(frame) }
-			entry.label:SetWidth(GoalsTab.LABEL_WIDTH)
-			entry.value:SetWidth(block.width - GoalsTab.LABEL_WIDTH)
-			block.lines[i] = entry
+			entry = { label = newText(parent, "muted"), value = newText(parent, "text", "RIGHT") }
+			entry.label:SetWidth(panel.inner / 2)
+			entry.value:SetWidth(panel.inner / 2)
+			panel.lines[i] = entry
 		end
-		at(entry.label, frame, block.x, y)
+		at(entry.label, parent, x, y)
 		entry.label:SetText(row.label)
 		entry.label:Show()
-		at(entry.value, frame, block.x + GoalsTab.LABEL_WIDTH, y)
+		at(entry.value, parent, x + panel.inner / 2, y)
 		entry.value:SetText(row.text)
 		Window.PaintText(entry.value, row.color or "text")
 		entry.value:Show()
 		y = y + GoalsTab.LINE_HEIGHT
-		-- The bar sits under the line that holds the goal's range: after the first two lines
-		-- (after the only one at Exalted).
-		if i == math.min(2, #data.rows) and data.bar ~= nil then
-			y = y + 2
-			block.track:ClearAllPoints()
-			block.track:SetPoint("TOPLEFT", frame, "TOPLEFT", block.x, -y)
-			block.track:SetSize(block.width - GoalsTab.GAP, GoalsTab.BAR_HEIGHT)
-			block.track:Show()
-			local filled = math.floor((block.width - GoalsTab.GAP) * data.bar + 0.5)
-			if filled > 0 then
-				block.bar:ClearAllPoints()
-				block.bar:SetPoint("TOPLEFT", frame, "TOPLEFT", block.x, -y)
-				block.bar:SetSize(filled, GoalsTab.BAR_HEIGHT)
-				block.bar:Show()
-			end
-			y = y + GoalsTab.BAR_HEIGHT + 4
-		end
+	end
+	for i = #data.rows + 1, #panel.lines do
+		panel.lines[i].label:Hide()
+		panel.lines[i].value:Hide()
 	end
 
 	if data.message ~= nil then
-		y = y + 2
-		at(block.message, frame, block.x, y)
-		block.message:SetText(data.message)
-		block.message:Show()
-		y = y + 2 * GoalsTab.LINE_HEIGHT
+		y = y + GoalsTab.GAP / 2
+		at(panel.message, parent, x, y)
+		panel.message:SetText(data.message)
+		panel.message:Show()
+	else
+		panel.message:Hide()
 	end
-	y = y + 2
+
+	-- The basis of the pace: muted lines at the foot of the panel.
+	local count = #data.notes
 	for i, line in ipairs(data.notes) do
-		local note = block.notes[i]
+		local note = panel.notes[i]
 		if note == nil then
-			note = newText(frame, "muted")
-			note:SetWidth(block.width - GoalsTab.GAP)
-			block.notes[i] = note
+			note = newText(parent, "muted")
+			note:SetWidth(panel.inner)
+			panel.notes[i] = note
 		end
-		at(note, frame, block.x, y)
+		note:ClearAllPoints()
+		note:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", x, GoalsTab.INSET + (count - i) * GoalsTab.NOTE_HEIGHT)
 		note:SetText(line)
 		note:Show()
-		y = y + GoalsTab.LINE_HEIGHT
+	end
+	for i = count + 1, #panel.notes do
+		panel.notes[i]:Hide()
 	end
 end
 
@@ -566,61 +604,45 @@ local function factionOptions()
 	end)
 end
 
-local function showHint(button)
-	if type(GameTooltip) ~= "table" or type(GameTooltip.SetOwner) ~= "function" then
-		return
-	end
-	GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
-	GameTooltip:SetText(Filters.HINT)
-	GameTooltip:Show()
-end
-
-local function hideHint()
-	if type(GameTooltip) == "table" and type(GameTooltip.Hide) == "function" then
-		GameTooltip:Hide()
-	end
+local function factionName(id)
+	local reading = readReputation(id)
+	return type(reading) == "table" and reading.name or nil
 end
 
 -- Window.RegisterTab keeps a tab's frame when the tab registers again, so build can run
--- twice on the same frame: what the first build made is hidden and reused.
-local function build(frame)
-	local state = states[frame]
-	if state ~= nil then
-		hideAll(state)
+-- twice on the same frame: what the first build made is reused.
+local function build(frame, ctx)
+	if states[frame] ~= nil then
 		return
 	end
-	state = {}
-
-	state.honorButton = newButton(frame, GoalsTab.HONOR_WIDTH)
-	state.honorButton:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-	state.honorButton:SetScript("OnClick", function(_, mouseButton)
-		GoalsTab.CycleHonor(ns.db, mouseButton == "RightButton" and -1 or 1, maxHonor())
-		Window.Refresh()
-	end)
-	state.honorButton:SetScript("OnEnter", showHint)
-	state.honorButton:SetScript("OnLeave", hideHint)
-	state.honorButton:Hide()
-
-	state.factionButton = newButton(frame, GoalsTab.FACTION_WIDTH)
-	state.factionButton:SetPoint("TOPLEFT", frame, "TOPLEFT", GoalsTab.HONOR_WIDTH + 4, 0)
-	state.factionButton:SetScript("OnClick", function(_, mouseButton)
-		GoalsTab.CycleFaction(ns.db, mouseButton == "RightButton" and -1 or 1, factionOptions(), maxHonor())
-		Window.Refresh()
-	end)
-	state.factionButton:SetScript("OnEnter", showHint)
-	state.factionButton:SetScript("OnLeave", hideHint)
-	state.factionButton:Hide()
-
-	state.note = newText(frame, "muted")
-	state.note:SetPoint("TOPLEFT", frame, "TOPLEFT", GoalsTab.HONOR_WIDTH + GoalsTab.FACTION_WIDTH + 12, -3)
-	state.note:SetText(GoalsTab.NOTE)
-
-	local width = Window.ContentSize()
-	local half = math.floor(width / 2)
-	state.blocks = {
-		honor = newBlock(frame, 0, half),
-		reputation = newBlock(frame, half, width - half),
+	local width = (ctx and ctx.width) or Window.ContentSize()
+	local half = math.floor((width - GoalsTab.GAP) / 2)
+	local state = {
+		panels = {
+			honor = newPanel(frame, 0, half, GoalsTab.HONOR_WIDTH),
+			reputation = newPanel(frame, half + GoalsTab.GAP, width - half - GoalsTab.GAP, GoalsTab.FACTION_WIDTH),
+		},
 	}
+	state.panels.honor.choice:SetScript("OnClick", function(self)
+		local goals = Schema.GoalSettings(ns.db, maxHonor())
+		if goals == nil then
+			return
+		end
+		Menu.Toggle(self, GoalsTab.HonorItems(goals.honorTarget, maxHonor()), function(value)
+			GoalsTab.SetHonor(ns.db, value, maxHonor())
+			Window.Refresh()
+		end, self.menuWidth)
+	end)
+	state.panels.reputation.choice:SetScript("OnClick", function(self)
+		local goals = Schema.GoalSettings(ns.db, maxHonor())
+		if goals == nil then
+			return
+		end
+		Menu.Toggle(self, GoalsTab.FactionItems(factionOptions(), goals.faction, factionName), function(value)
+			GoalsTab.SetFaction(ns.db, value, maxHonor())
+			Window.Refresh()
+		end, self.menuWidth)
+	end)
 	states[frame] = state
 end
 
@@ -633,12 +655,13 @@ end
 
 local function refresh(frame, ctx)
 	if states[frame] == nil then
-		build(frame)
+		build(frame, ctx)
 	end
 	local state = states[frame]
-	hideAll(state)
 	local db = ns.db
 	if type(db) ~= "table" then
+		state.panels.honor.frame:Hide()
+		state.panels.reputation.frame:Hide()
 		return
 	end
 	local goals = Schema.GoalSettings(db, maxHonor())
@@ -658,19 +681,13 @@ local function refresh(frame, ctx)
 		scope = ctx.scope,
 	})
 
-	state.honorButton.label:SetText("Honor target: " .. goals.honorTarget)
-	state.honorButton:Show()
-	local factionText = string.gsub(data.reputation.title, "^Reputation: ", "")
-	state.factionButton.label:SetText("Faction: " .. factionText)
-	state.factionButton:Show()
-	state.note:Show()
-
-	local top = GoalsTab.BUTTON_HEIGHT + GoalsTab.GAP * 2
-	drawBlock(frame, state.blocks.honor, data.honor, top)
-	drawBlock(frame, state.blocks.reputation, data.reputation, top)
+	for key, panel in pairs(state.panels) do
+		panel.frame:Show()
+		drawPanel(panel, data[key])
+	end
 end
 
 -- Exposed so a spec can register the tab again on the same frame.
 GoalsTab.Build, GoalsTab.Refresh = build, refresh
 
-Window.RegisterTab("goals", build, refresh, { ownMatches = true })
+Window.RegisterTab("goals", build, refresh, { ownMatches = true, filters = false })

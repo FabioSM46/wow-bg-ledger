@@ -7,17 +7,19 @@
 -- and lays the parts out. TrendsTab.Data and TrendsTab.Source take plain data and are tested
 -- with busted; only build and refresh at the bottom create frames.
 --
---   top     the period cycle button (kept in memory, Last 30 days by default), one button
---           per chart and a note that the filter bar's period does not apply here: the
---           map and result filters do, the period is this tab's own
+--   top     the period, as a row of joined buttons with the shown one selected (kept in
+--           memory, Last 30 days by default), and one such row for the chart. The filter
+--           bar's map and result filters apply here; its period does not, since the tab has
+--           its own, so the bar hides it on this tab (Window.RegisterTab's opts.filters)
 --   middle  the table: one line per day (or week) with games, newest first, at most
 --           TrendsTab.MAX_ROWS, the older ones folded into "...and N earlier days";
 --           always visible, a chart never replaces it
---   bottom  one chart at a time (one thing per tab): winrate (per bucket, green, and the
---           rolling winrate over the last TrendsTab.ROLLING matches, white), games (stacked
---           columns: win, loss, neutral), honor and marks (columns with the running total
---           as a line on the right axis). Each chart is a toolkit handle made the first
---           time it is shown and redrawn with :Update.
+--   bottom  one chart at a time (one thing per tab), under a caption that says what it
+--           draws: winrate (per bucket, green, and the rolling winrate over the last
+--           TrendsTab.ROLLING matches, white), games (stacked columns: win, loss, neutral),
+--           honor and marks (columns with the running total as a line on the right axis).
+--           Each chart is a toolkit handle made the first time it is shown and redrawn with
+--           :Update.
 --
 -- The window shell (Views/Window.lua) handles unusable saved data, no match yet and the
 -- match in progress. The tab registers with ownMatches, so the shell does not hide it when
@@ -35,8 +37,9 @@ local Window = assert(ns.Window, "Views/Window.lua must be loaded before Views/T
 local Charts = assert(ns.Charts, "Views/Charts.lua must be loaded before Views/TrendsTab.lua")
 local Filters = assert(ns.Filters, "Views/Filters.lua must be loaded before Views/TrendsTab.lua")
 local ChartsTab = assert(ns.ChartsTab, "Views/ChartsTab.lua must be loaded before Views/TrendsTab.lua")
+local Widgets = assert(ns.Widgets, "Views/Widgets.lua must be loaded before Views/TrendsTab.lua")
 
--- The periods, in the order the cycle button goes through them.
+-- The periods, in the order of their buttons.
 TrendsTab.PERIODS = { "7days", "30days", "all" }
 TrendsTab.PERIOD_LABELS = { ["7days"] = "Last 7 days", ["30days"] = "Last 30 days", all = "All time" }
 TrendsTab.DEFAULT_PERIOD = "30days"
@@ -49,21 +52,20 @@ TrendsTab.DEFAULT_VIEW = "winrate"
 -- The window of the rolling winrate, in matches.
 TrendsTab.ROLLING = 20
 
-TrendsTab.MAX_ROWS = 6
+TrendsTab.MAX_ROWS = 7
 
 TrendsTab.NO_MATCH = "No battleground in this period."
-TrendsTab.NOTE = "Filter bar period: not used here"
 
--- Geometry (pixels). The buttons take one row, the caption one line, the table at most
--- MAX_ROWS + 2 lines (header and fold), the chart Charts.PLOT_HEIGHT: about 300 px, inside
--- the content height of Window.ContentSize() with the filter bar.
-TrendsTab.LINE_HEIGHT = 14
-TrendsTab.LABEL_WIDTH = 110
-TrendsTab.COLUMN_WIDTH = 52
-TrendsTab.PERIOD_WIDTH = 120
-TrendsTab.BUTTON_WIDTH = 64
-TrendsTab.BUTTON_HEIGHT = 18
-TrendsTab.GAP = 6
+-- Geometry (pixels). The buttons take one row, the table at most MAX_ROWS + 2 lines (header
+-- and fold) under its title, the chart its title, a caption and Charts.PLOT_HEIGHT: about
+-- 390 px, inside the content height of Window.ContentSize() with the filter bar.
+TrendsTab.LINE_HEIGHT = 16
+TrendsTab.LABEL_WIDTH = 150
+TrendsTab.COLUMN_WIDTH = 64
+TrendsTab.PERIOD_WIDTH = 96
+TrendsTab.BUTTON_WIDTH = 70
+TrendsTab.BUTTON_HEIGHT = 20
+TrendsTab.GAP = 8
 
 -- The toolkit and options of each chart besides its position and size.
 local CHART_OPTS = {
@@ -246,125 +248,20 @@ end
 
 -- Drawing ------------------------------------------------------------------------------
 
--- frame -> { lines, buttons = { view -> button }, period (button), note, caption, message,
+-- frame -> { sections, table, periods, picker (the two button rows), caption, message,
 -- handles = { view -> chart handle }, view, periodKey }. Kept per frame so that a second
 -- build on the same frame (Window.RegisterTab run again) reuses what the first one made.
 local states = {}
 
-local function noWrap(fontString)
-	if type(fontString.SetWordWrap) == "function" then
-		fontString:SetWordWrap(false)
-	end
-end
-
-local function line(state, frame, index)
-	local entry = state.lines[index]
-	if entry ~= nil then
-		return entry
-	end
-	entry = { cells = {} }
-	entry.label = Window.FontString(frame, "GameFontHighlightSmall")
-	entry.label:SetWidth(TrendsTab.LABEL_WIDTH)
-	entry.label:SetJustifyH("LEFT")
-	noWrap(entry.label)
-	for i = 1, #ChartsTab.COLUMNS do
-		local cell = Window.FontString(frame, "GameFontHighlightSmall")
-		cell:SetWidth(TrendsTab.COLUMN_WIDTH)
-		cell:SetJustifyH("RIGHT")
-		noWrap(cell)
-		entry.cells[i] = cell
-	end
-	state.lines[index] = entry
-	return entry
-end
-
-local function hideLine(entry)
-	entry.label:Hide()
-	for _, cell in ipairs(entry.cells) do
-		cell:Hide()
-	end
-end
-
-local function drawLine(frame, entry, data, y)
-	entry.label:ClearAllPoints()
-	entry.label:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
-	entry.label:SetText(data.label)
-	entry.label:SetWidth(data.fold and TrendsTab.LABEL_WIDTH * 3 or TrendsTab.LABEL_WIDTH)
-	Window.PaintText(entry.label, (data.header or data.fold) and "muted" or "text")
-	entry.label:Show()
-	for i, cell in ipairs(entry.cells) do
-		local value = data.cells[i]
-		cell:ClearAllPoints()
-		cell:SetPoint("TOPLEFT", frame, "TOPLEFT", TrendsTab.LABEL_WIDTH + (i - 1) * TrendsTab.COLUMN_WIDTH, -y)
-		if value ~= nil then
-			cell:SetText(value.text)
-			Window.PaintText(cell, value.color)
-			cell:Show()
-		else
-			cell:SetText("")
-			cell:Hide()
-		end
-	end
-end
-
-local function paintButtons(state)
-	for key, button in pairs(state.buttons) do
-		if key == state.view then
-			button.active:Show()
-			Window.PaintText(button.label, "text")
-		else
-			button.active:Hide()
-			Window.PaintText(button.label, "muted")
-		end
-	end
-end
-
-local function newButton(frame, width, text)
-	local button = CreateFrame("Button", nil, frame)
-	button:SetSize(width, TrendsTab.BUTTON_HEIGHT)
-	button.active = button:CreateTexture(nil, "BACKGROUND")
-	button.active:SetAllPoints(button)
-	Window.PaintTexture(button.active, "tabActive")
-	local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetAllPoints(button)
-	Window.PaintTexture(highlight, "highlight")
-	button.label = Window.FontString(button, "GameFontHighlightSmall")
-	button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-	button.label:SetText(text)
-	return button
-end
-
-local function showHint(button)
-	if type(GameTooltip) ~= "table" or type(GameTooltip.SetOwner) ~= "function" then
-		return
-	end
-	GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
-	GameTooltip:SetText(Filters.HINT)
-	GameTooltip:Show()
-end
-
-local function hideHint()
-	if type(GameTooltip) == "table" and type(GameTooltip.Hide) == "function" then
-		GameTooltip:Hide()
-	end
-end
-
-local function periodText(state)
-	return "Period: " .. TrendsTab.PERIOD_LABELS[state.periodKey]
-end
-
 local function hideAll(state)
-	for _, entry in ipairs(state.lines) do
-		hideLine(entry)
-	end
-	for _, button in pairs(state.buttons) do
-		button:Hide()
-	end
+	state.sections.table:Hide()
+	state.sections.chart:Hide()
+	state.table:Hide()
+	state.periods:Hide()
+	state.picker:Hide()
 	for _, handle in pairs(state.handles) do
 		handle:Hide()
 	end
-	state.period:Hide()
-	state.note:Hide()
 	state.caption:Hide()
 	state.message:Hide()
 end
@@ -378,48 +275,49 @@ local function build(frame)
 		hideAll(state)
 		return
 	end
-	state = {
-		lines = {},
-		buttons = {},
-		handles = {},
-		view = TrendsTab.DEFAULT_VIEW,
-		periodKey = TrendsTab.DEFAULT_PERIOD,
-	}
+	state = { handles = {}, view = TrendsTab.DEFAULT_VIEW, periodKey = TrendsTab.DEFAULT_PERIOD }
 
-	state.period = newButton(frame, TrendsTab.PERIOD_WIDTH, "")
-	state.period:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-	state.period:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	state.period:SetScript("OnClick", function(_, mouseButton)
-		local step = mouseButton == "RightButton" and -1 or 1
-		state.periodKey = Filters.Next(TrendsTab.PERIODS, state.periodKey, step)
-		Window.Refresh()
-	end)
-	state.period:SetScript("OnEnter", showHint)
-	state.period:SetScript("OnLeave", hideHint)
-	state.period:Hide()
-
-	local x = TrendsTab.PERIOD_WIDTH + 4
-	for _, key in ipairs(TrendsTab.VIEWS) do
-		local button = newButton(frame, TrendsTab.BUTTON_WIDTH, TrendsTab.VIEW_LABELS[key])
-		button:SetPoint("TOPLEFT", frame, "TOPLEFT", x, 0)
-		button:SetScript("OnClick", function()
-			state.view = key
-			paintButtons(state)
-			Window.Refresh()
-		end)
-		button:Hide()
-		state.buttons[key] = button
-		x = x + TrendsTab.BUTTON_WIDTH + 4
+	local periods = {}
+	for i, key in ipairs(TrendsTab.PERIODS) do
+		periods[i] = { key = key, label = TrendsTab.PERIOD_LABELS[key] }
 	end
+	state.periods = Widgets.Segmented(frame, periods, {
+		width = TrendsTab.PERIOD_WIDTH,
+		height = TrendsTab.BUTTON_HEIGHT,
+		small = true,
+		onSelect = function(key)
+			state.periodKey = key
+			Window.Refresh()
+		end,
+	})
+	state.periods.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+	state.periods:Hide()
 
-	state.note = Window.FontString(frame, "GameFontHighlightSmall")
-	state.note:SetPoint("TOPLEFT", frame, "TOPLEFT", x + 4, -3)
-	Window.PaintText(state.note, "muted")
-	state.note:SetText(TrendsTab.NOTE)
-	state.note:Hide()
+	local views = {}
+	for i, key in ipairs(TrendsTab.VIEWS) do
+		views[i] = { key = key, label = TrendsTab.VIEW_LABELS[key] }
+	end
+	state.picker = Widgets.Segmented(frame, views, {
+		width = TrendsTab.BUTTON_WIDTH,
+		height = TrendsTab.BUTTON_HEIGHT,
+		small = true,
+		onSelect = function(key)
+			state.view = key
+			Window.Refresh()
+		end,
+	})
+	state.picker.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+	state.picker:Hide()
+
+	state.sections = { table = Widgets.Section(frame, ""), chart = Widgets.Section(frame, "") }
+	state.table = Widgets.Table(frame, {
+		labelWidth = TrendsTab.LABEL_WIDTH,
+		columnWidth = TrendsTab.COLUMN_WIDTH,
+		columns = #ChartsTab.COLUMNS,
+		lineHeight = TrendsTab.LINE_HEIGHT,
+	})
 
 	state.caption = Window.FontString(frame, "GameFontHighlightSmall")
-	state.caption:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(TrendsTab.BUTTON_HEIGHT + TrendsTab.GAP))
 	state.caption:SetJustifyH("LEFT")
 	Window.PaintText(state.caption, "muted")
 	state.caption:Hide()
@@ -448,28 +346,31 @@ local function refresh(frame, ctx)
 	local data = TrendsTab.Data(matches, ctx.settings, state.periodKey, ctx.now, dateOf)
 
 	hideAll(state)
-	state.period.label:SetText(periodText(state))
-	Window.PaintText(state.period.label, "text")
-	state.period:Show()
-	state.note:Show()
+	state.periods:Select(state.periodKey)
+	state.periods:Show()
 	if data.empty then
 		state.message:Show()
 		return
 	end
+	state.picker:Select(state.view)
+	state.picker:Show()
 
-	for _, button in pairs(state.buttons) do
-		button:Show()
-	end
-	paintButtons(state)
+	local width = ctx.width or Window.ContentSize()
+	local unit = data.unit == "week" and "week" or "day"
+	local y = TrendsTab.BUTTON_HEIGHT + TrendsTab.GAP
+	state.sections.table:SetText("By " .. unit)
+	state.sections.table:Place(0, y, width)
+	y = y + Widgets.SECTION_HEIGHT
+	y = y + state.table:Draw(data.rows, 0, y) + TrendsTab.GAP
+
+	state.sections.chart:SetText(TrendsTab.VIEW_LABELS[state.view] .. " over time")
+	state.sections.chart:Place(0, y, width)
+	y = y + Widgets.SECTION_HEIGHT
+	state.caption:ClearAllPoints()
+	state.caption:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
 	state.caption:SetText(data.captions[state.view])
 	state.caption:Show()
-
-	local y = TrendsTab.BUTTON_HEIGHT + TrendsTab.GAP + TrendsTab.LINE_HEIGHT
-	for i, row in ipairs(data.rows) do
-		drawLine(frame, line(state, frame, i), row, y)
-		y = y + TrendsTab.LINE_HEIGHT
-	end
-	y = y + TrendsTab.GAP
+	y = y + TrendsTab.LINE_HEIGHT
 
 	local spec = CHART_OPTS[state.view]
 	local chart = data.charts[state.view]
@@ -480,7 +381,7 @@ local function refresh(frame, ctx)
 	local opts = {
 		x = 0,
 		y = y,
-		width = ctx.width,
+		width = width,
 		height = Charts.PLOT_HEIGHT,
 		ratio = spec.ratio,
 		color = spec.color,
@@ -504,4 +405,5 @@ TrendsTab.Build, TrendsTab.Refresh = build, refresh
 
 -- ownMatches: the tab reads ctx.matches through TrendsTab.Source, so a filter bar period
 -- that keeps no match must not hide it behind the shell's "No match for these filters.".
-Window.RegisterTab("trends", build, refresh, { ownMatches = true })
+-- filters: the bar's period is not used here, so the bar does not show it on this tab.
+Window.RegisterTab("trends", build, refresh, { ownMatches = true, filters = { "map", "result" } })

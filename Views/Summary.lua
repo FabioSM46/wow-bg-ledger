@@ -1,27 +1,30 @@
--- Views/Summary.lua — the Summary tab of the /bgl show window: the numbers /bgl prints.
+-- Views/Summary.lua — the Overview tab of the /bgl show window: the numbers /bgl prints,
+-- laid out so the main ones are read first.
 --
 -- Views layer: every number comes from Chat.Collect (Views/Chat.lua), the same pure data
--- /bgl prints, which reads ns.Stats; this file only lays them out. Summary.Data and
--- Summary.Rows take plain data and are tested with busted; only build and refresh at
--- the bottom create frames.
+-- /bgl prints, which reads ns.Stats, and from Logic/Form.lua, Logic/Records.lua and
+-- Logic/TurnInStats.lua; this file only lays them out. Summary.Data and Summary.Layout take
+-- plain data and are tested with busted; only build and refresh at the bottom create frames.
 --
---   top     one table: the filtered total, then today / this week / all time over every
---           match (the periods are filters already, so the filter bar does not apply),
---           then "Honor now", the total the game reports (D11)
---   middle  one row per map of the filtered matches; the rows that do not fit are
---           folded into "...and N more maps", like /bgl
---   turn-ins  only when a mark turn-in is recorded in the scope shown (issue #71): one line
---           with the count and honor of today, this week and all time and the marks spent,
---           every number again on hover with the marks by name, then one line of the
---           reputation the turn-ins gave by faction. Turn-ins are not matches: the filter
---           bar does not apply to them, the scope does (ctx.turnins)
---   bottom  "Form", over the filtered matches: a strip of the last Summary.STRIP results
---           (a tooltip per square), the winrate of the last Summary.RECENT, the current
---           and longest streaks (Logic/Form.lua), then the records (Logic/Records.lua),
---           two per row, each with its full line on hover
+--   tiles      the matches the filters keep, in five large numbers: matches, winrate, wins
+--              and losses, honor gained and marks
+--   by period  today / this week / all time over every match of the scope (the periods are
+--              filters already, so the filter bar does not apply, and the title says so
+--              while a filter is on), with "Honor now", the total the game reports (D11)
+--   left       "By map": one row per map of the filtered matches; the rows that do not fit
+--              are folded into "...and N more maps", like /bgl. Under it "Records"
+--              (Logic/Records.lua) over the same matches, one per line with its full text
+--              on hover
+--   right      "Form", over the filtered matches: a strip of the last Summary.STRIP results
+--              (a tooltip per square), the winrate of the last Summary.RECENT and the
+--              streaks (Logic/Form.lua); "Mark turn-ins", only when one is recorded in the
+--              scope shown (issue #71): turn-ins, honor and marks per period, every number
+--              again on hover with the marks by name, and the reputation they gave by
+--              faction. Turn-ins are not matches: the filter bar does not apply to them, the
+--              scope does (ctx.turnins)
 --
--- Every row, the Form section included, counts against the content height: the map table
--- folds to make room, so the whole tab fits without scrolling.
+-- The whole tab fits the content height without scrolling: the map table folds to the room
+-- it has.
 --
 -- The window shell (Views/Window.lua) handles the states every tab shares: unusable
 -- saved data, no match yet, no match for the filters and the match in progress.
@@ -36,12 +39,20 @@ local History = assert(ns.History, "Views/History.lua must be loaded before View
 local Form = assert(ns.Form, "Logic/Form.lua must be loaded before Views/Summary.lua")
 local Records = assert(ns.Records, "Logic/Records.lua must be loaded before Views/Summary.lua")
 local TurnInStats = assert(ns.TurnInStats, "Logic/TurnInStats.lua must be loaded before Views/Summary.lua")
+local Widgets = assert(ns.Widgets, "Views/Widgets.lua must be loaded before Views/Summary.lua")
 
+-- Geometry (pixels): the tiles, the period table across the whole width, then two columns.
 Summary.ROW_HEIGHT = 16
+Summary.SMALL_ROW_HEIGHT = 14
+Summary.TILE_HEIGHT = 50
+Summary.GAP = 8
 Summary.LABEL_WIDTH = 160
-Summary.COLUMN_WIDTH = 52
--- The width of a row that spans the label and every column.
-Summary.WIDTH = Summary.LABEL_WIDTH + 8 * Summary.COLUMN_WIDTH
+Summary.COLUMN_WIDTH = 64
+Summary.MAP_LABEL_WIDTH = 150
+Summary.MAP_COLUMN_WIDTHS = { 50, 36, 36, 36, 40, 62 }
+Summary.RIGHT_WIDTH = 266
+-- The width of a pair's label in the right column (the value takes the rest).
+Summary.PAIR_LABEL_WIDTH = 120
 
 -- The Form section: how many results the strip shows, how many matches the recent winrate
 -- reads, the size of a strip square and the gap after it, and the date of a record.
@@ -51,9 +62,12 @@ Summary.SQUARE = 12
 Summary.SQUARE_GAP = 4
 Summary.RECORD_DATE_FORMAT = "%Y-%m-%d"
 
--- The columns of the top table, then of the per-map table, after the label column.
+-- The columns of the period table, then of the per-map table, after the label column.
 Summary.COLUMNS = { "Games", "W", "L", "D", "Left", "Winrate", "Honor", "Marks" }
 Summary.MAP_COLUMNS = { "Games", "W", "L", "D", "Left", "Winrate" }
+
+Summary.PERIOD_TITLE = "By period"
+Summary.PERIOD_TITLE_FILTERED = "By period (every match: the filters do not apply here)"
 
 -- The colour of each count column; every other cell is plain text.
 local COUNT_COLOR = { W = "win", L = "loss", D = "neutral", Left = "neutral" }
@@ -91,7 +105,9 @@ end
 -- Logic/Records.lua; this only turns them into text.
 -- Returns nil when no match has a result (the section is not drawn), otherwise
 --   { strip = { { color, title, lines = { { label, value } } } },  oldest first
---     recent = "Last 20: 60%", streak = "Current streak: ...",
+--     recent = "Last 20: 60%",
+--     streaks = { { "Current streak", "3 wins" }, { "Longest win streak", ... },
+--                 { "Longest loss streak", ... } },
 --     records = { "<Records.Lines line>" } }
 function Summary.FormData(matches, settings, dateFn)
 	local recent = Form.Recent(matches, Summary.STRIP)
@@ -136,34 +152,16 @@ function Summary.FormData(matches, settings, dateFn)
 			Summary.RECENT,
 			percent(Form.RecentWinrate(matches, Summary.RECENT, settings))
 		),
-		streak = string.format(
-			"Current streak: %s    Longest win streak: %s    Longest loss streak: %s",
-			currentText,
-			streakText(longestWin, "win"),
-			streakText(longestLoss, "loss")
-		),
+		streaks = {
+			{ "Current streak", currentText },
+			{ "Longest win streak", streakText(longestWin, "win") },
+			{ "Longest loss streak", streakText(longestLoss, "loss") },
+		},
 		records = records,
 	}
 end
 
--- "1 (75 honor)", "5 (375 honor, 15 marks)": a period of turn-ins, from a
--- TurnInStats.Summarize summary. withMarks adds the marks spent; the honor is left out when
--- no turn-in reported one.
-local function turnInPeriod(summary, withMarks)
-	local extra = {}
-	if type(summary.honor) == "number" then
-		extra[#extra + 1] = string.format("%d honor", summary.honor)
-	end
-	if withMarks then
-		extra[#extra + 1] = string.format("%d marks", TurnInStats.MarkTotal(summary.marks))
-	end
-	if #extra == 0 then
-		return tostring(summary.count)
-	end
-	return string.format("%d (%s)", summary.count, table.concat(extra, ", "))
-end
-
--- The tooltip value of a period: "1 turn-in, 75 honor, 3 marks".
+-- A period of turn-ins: "1 turn-in, 75 honor, 3 marks".
 local function turnInTip(summary)
 	local parts = { string.format("%d turn-in%s", summary.count, summary.count == 1 and "" or "s") }
 	if type(summary.honor) == "number" then
@@ -178,8 +176,9 @@ end
 -- read by the game layer (nil, or a missing name: the ID shows). Every number comes from
 -- Logic/TurnInStats.lua; this only turns them into text.
 -- Returns nil when no turn-in is recorded (the section is not drawn), otherwise
---   { line = "Turn-ins: today 1 (75 honor), this week ..., all time 5 (375 honor, 15 marks)",
---     reputation = "Reputation from turn-ins: <faction> +R, ..." or nil when none was gained,
+--   { periods = { { "Today", "1 turn-in, 75 honor, 3 marks" }, { "This week", ... },
+--                 { "All time", ... } },   today and this week only with a readable clock
+--     reputation = "<faction> +R, ..." or nil when none was gained,
 --     tip = { title, lines = { { label, value } } }   every period, then each mark and
 --                                                      faction by name (all time) }
 function Summary.TurnInData(turnins, now, dateTable, names)
@@ -191,16 +190,14 @@ function Summary.TurnInData(turnins, now, dateTable, names)
 	if type(names) ~= "table" then
 		names = {}
 	end
-	local parts, tip = {}, {}
-	for _, period in ipairs({ { "today", "Today" }, { "week", "This week" } }) do
+	local rows, tip = {}, {}
+	for _, period in ipairs({ { "today", "Today" }, { "week", "This week" }, { "all", "All time" } }) do
 		local summary = periods[period[1]]
 		if summary ~= nil then
-			parts[#parts + 1] = string.lower(period[2]) .. " " .. turnInPeriod(summary, false)
+			rows[#rows + 1] = { period[2], turnInTip(summary) }
 			tip[#tip + 1] = { period[2], turnInTip(summary) }
 		end
 	end
-	parts[#parts + 1] = "all time " .. turnInPeriod(all, true)
-	tip[#tip + 1] = { "All time", turnInTip(all) }
 	for _, mark in ipairs(TurnInStats.MarkLines(all.marks, names.marks)) do
 		tip[#tip + 1] = { plain(mark.name), string.format("%d", mark.value) }
 	end
@@ -211,9 +208,9 @@ function Summary.TurnInData(turnins, now, dateTable, names)
 		tip[#tip + 1] = { plain(faction.name), text }
 	end
 	return {
-		line = "Turn-ins: " .. table.concat(parts, ", "),
-		reputation = #reputation > 0 and ("Reputation from turn-ins: " .. table.concat(reputation, ", ")) or nil,
-		tip = { title = "Turn-ins", lines = tip },
+		periods = rows,
+		reputation = #reputation > 0 and table.concat(reputation, ", ") or nil,
+		tip = { title = "Mark turn-ins", lines = tip },
 	}
 end
 
@@ -223,7 +220,7 @@ end
 -- Form section read ctx.filtered; today, this week and all time read ctx.matches.
 -- names are the turn-in names (see Summary.TurnInData), read by the game layer, or nil.
 -- Returns { total, byMap, today, week, allTime, filtered, honorNow, form, turnins }:
--- filtered is true when a match filter is in use (ctx.filtered is not ctx.matches itself);
+-- filtered is true when the filters keep only some of the matches;
 -- form is Summary.FormData over the filtered matches (nil with none); turnins is
 -- Summary.TurnInData over ctx.turnins (nil with none).
 function Summary.Data(ctx, dateTable, honorNow, dateFn, names)
@@ -240,7 +237,7 @@ function Summary.Data(ctx, dateTable, honorNow, dateFn, names)
 		today = all.today,
 		week = all.week,
 		allTime = all.total,
-		filtered = shown ~= matches,
+		filtered = #shown < #matches,
 		honorNow = honorNow,
 		form = Summary.FormData(shown, ctx.settings, dateFn),
 		turnins = Summary.TurnInData(ctx.turnins, ctx.now, dateTable, names),
@@ -281,61 +278,85 @@ local function header(label, columns)
 	return { label = label, cells = cells, header = true }
 end
 
--- The Form section's rows, from Summary.FormData (none when it is nil):
---   { kind = "strip", label = "Form", squares = <the strip>, text = "Last 20: ..." }
---   { label = <streak line>, cells = {}, full = true }
---   { label = "Records", cells = {}, header = true }   only when a record exists
---   { kind = "records", records = { text, text? } }     two records per row
-local function formRows(form)
-	local rows = {}
-	if form == nil then
-		return rows
+-- A count for a tile: "-" when the summary does not have it, never the word "nil".
+local function count(value)
+	if value == nil then
+		return "-"
 	end
-	rows[1] = { kind = "strip", label = "Form", squares = form.strip, text = form.recent }
-	rows[2] = { label = form.streak, cells = {}, full = true }
-	if #form.records > 0 then
-		rows[3] = { label = "Records", cells = {}, header = true }
-		for i = 1, #form.records, 2 do
-			rows[#rows + 1] = { kind = "records", records = { form.records[i], form.records[i + 1] } }
-		end
-	end
-	return rows
+	return tostring(value)
 end
 
--- The turn-ins section's rows, from Summary.TurnInData (none when it is nil):
---   { kind = "turnins", label = <line>, cells = {}, full = true, tip = <tooltip> }
---   { label = <reputation line>, cells = {}, full = true }   only when reputation was gained
-local function turnInRows(turnins)
-	local rows = {}
-	if turnins == nil then
-		return rows
+-- text in the colour of key, as a font-string escape (the tile that holds two states).
+local function paint(key, text)
+	local hex = ns.Colors[key]
+	if type(hex) ~= "string" then
+		return text
 	end
-	rows[1] = { kind = "turnins", label = turnins.line, cells = {}, full = true, tip = turnins.tip }
-	if turnins.reputation ~= nil then
-		rows[2] = { label = turnins.reputation, cells = {}, full = true }
-	end
-	return rows
+	return "|c" .. hex .. text .. "|r"
 end
 
--- The rows the tab draws, from what Summary.Data returns, in at most maxRows rows (nil:
--- no limit). Pure: returns { top = { rows }, maps = { rows }, turnins = { rows },
--- form = { rows } }, each row { label, cells, header?, wide?, full? }, a turn-ins row (see
--- turnInRows) or a Form row (see formRows). The top table ends with the "Honor now" line,
--- a wide label with no cells. Only maps with games are listed, as in /bgl; draws and early
--- leaves show only when not zero. A blank line separates the tables, and the turn-ins and
--- Form sections when they have rows. When the maps do not fit, the last row that fits
--- becomes "...and N more maps".
-function Summary.Rows(data, maxRows)
-	local top = { header("", Summary.COLUMNS) }
-	top[#top + 1] = row(data.filtered and "Filtered total" or "Total", data.total, Summary.COLUMNS)
+-- "2 draws, 1 left", only the counts that are not zero; nil when both are.
+local function neutralNote(total)
+	local parts = {}
+	if type(total.draws) == "number" and total.draws > 0 then
+		parts[#parts + 1] = string.format("%d draw%s", total.draws, total.draws == 1 and "" or "s")
+	end
+	if type(total.left) == "number" and total.left > 0 then
+		parts[#parts + 1] = string.format("%d left", total.left)
+	end
+	if #parts == 0 then
+		return nil
+	end
+	return table.concat(parts, ", ")
+end
+
+-- The five tiles, from a Stats.Summarize summary of the matches the filters keep:
+-- { { caption, value, note? } }. filtered marks the first one, so a small number of matches
+-- is read as a selection and not as everything recorded.
+function Summary.Tiles(total, filtered)
+	total = type(total) == "table" and total or {}
+	return {
+		{ caption = "Matches", value = count(total.games), note = filtered and "filtered" or nil },
+		{ caption = "Winrate", value = percent(total.winrate) },
+		{
+			caption = "Wins / Losses",
+			value = paint("win", count(total.wins)) .. " / " .. paint("loss", count(total.losses)),
+			note = neutralNote(total),
+		},
+		{ caption = "Honor gained", value = count(total.honor) },
+		{ caption = "Marks", value = count(total.marks) },
+	}
+end
+
+-- Where the two columns start: under the tiles and a period table of periodLines lines.
+local function columnsTop(periodLines)
+	return Summary.TILE_HEIGHT + Summary.GAP + Widgets.SECTION_HEIGHT + periodLines * Summary.ROW_HEIGHT + Summary.GAP
+end
+
+-- What the tab draws, from what Summary.Data returns, in a content area height high (nil:
+-- no limit). Pure. Returns
+--
+--   { tiles,                    Summary.Tiles
+--     periodTitle, periodNote,  the title of the period table and "Honor now: N"
+--     periods = { rows },       the header, today and this week (with a readable clock)
+--                               and all time
+--     maps = { rows },          the header, then one row per map with games, as in /bgl;
+--                               draws and early leaves show only when not zero. When the
+--                               maps do not fit, the last row that fits becomes
+--                               "...and N more maps"
+--     columnsTop,               where the two columns start, in pixels from the top
+--     form, turnins }           Summary.FormData and Summary.TurnInData, as given
+--
+-- Each row is { label, cells = { { text, color } }, header?, fold? } (Widgets.Table).
+function Summary.Layout(data, height)
+	local periods = { header("", Summary.COLUMNS) }
 	if data.today ~= nil then
-		top[#top + 1] = row("Today", data.today, Summary.COLUMNS)
+		periods[#periods + 1] = row("Today", data.today, Summary.COLUMNS)
 	end
 	if data.week ~= nil then
-		top[#top + 1] = row("This week", data.week, Summary.COLUMNS)
+		periods[#periods + 1] = row("This week", data.week, Summary.COLUMNS)
 	end
-	top[#top + 1] = row("All time", data.allTime, Summary.COLUMNS)
-	top[#top + 1] = { label = Chat.HonorNowLine(data.honorNow), cells = {}, wide = true }
+	periods[#periods + 1] = row("All time", data.allTime, Summary.COLUMNS)
 
 	local mapRows = {}
 	for _, entry in ipairs(data.byMap or {}) do
@@ -344,18 +365,21 @@ function Summary.Rows(data, maxRows)
 		end
 	end
 
-	local form = formRows(data.form)
-	local formHeight = #form > 0 and #form + 1 or 0 -- its rows and the blank line above
-	local turnins = turnInRows(data.turnins)
-	local turninHeight = #turnins > 0 and #turnins + 1 or 0
-
-	local maps = { header("Map", Summary.MAP_COLUMNS) }
-	-- Room left for map rows once the top table, a blank row, the map header and the
-	-- turn-ins and Form sections are drawn.
-	local room = maxRows and (maxRows - #top - 2 - turninHeight - formHeight) or #mapRows
-	if room < 1 then
-		room = 1
+	local top = columnsTop(#periods)
+	-- Room for map rows under the section title and the table header, above the records.
+	local records = data.form ~= nil and #data.form.records or 0
+	local recordsHeight = 0
+	if records > 0 then
+		recordsHeight = Summary.GAP + Widgets.SECTION_HEIGHT + records * Summary.SMALL_ROW_HEIGHT
 	end
+	local room = #mapRows
+	if type(height) == "number" then
+		room = math.floor((height - top - Widgets.SECTION_HEIGHT - recordsHeight) / Summary.ROW_HEIGHT) - 1
+		if room < 1 then
+			room = 1
+		end
+	end
+	local maps = { header("Map", Summary.MAP_COLUMNS) }
 	if #mapRows <= room then
 		for _, mapRow in ipairs(mapRows) do
 			maps[#maps + 1] = mapRow
@@ -368,280 +392,179 @@ function Summary.Rows(data, maxRows)
 		maps[#maps + 1] =
 			{ label = string.format("...and %d more map%s", more, more == 1 and "" or "s"), cells = {}, fold = true }
 	end
-	return { top = top, maps = maps, turnins = turnins, form = form }
-end
 
--- How many lines Summary.Rows' result takes on screen, blank lines included.
-function Summary.LineCount(rows)
-	local count = #rows.top + 1 + #rows.maps
-	if rows.turnins ~= nil and #rows.turnins > 0 then
-		count = count + 1 + #rows.turnins
-	end
-	if #rows.form > 0 then
-		count = count + 1 + #rows.form
-	end
-	return count
+	return {
+		tiles = Summary.Tiles(data.total, data.filtered),
+		periodTitle = data.filtered and Summary.PERIOD_TITLE_FILTERED or Summary.PERIOD_TITLE,
+		periodNote = Chat.HonorNowLine(data.honorNow),
+		periods = periods,
+		maps = maps,
+		columnsTop = top,
+		form = data.form,
+		turnins = data.turnins,
+	}
 end
 
 -- Drawing ------------------------------------------------------------------------------
 
-local lines = {} -- frame -> { { label, cells = { fontString } } } pool, one entry per line
+-- frame -> the widgets of the tab. Kept per frame so that a second build on the same frame
+-- (Window.RegisterTab run again) reuses what the first one made.
+local states = {}
 
-local function noWrap(fontString)
-	if type(fontString.SetWordWrap) == "function" then
-		fontString:SetWordWrap(false)
-	end
-end
-
-local function line(frame, index)
-	local pool = lines[frame]
-	if pool[index] ~= nil then
-		return pool[index]
-	end
-	local y = -(index - 1) * Summary.ROW_HEIGHT
-	local entry = { cells = {} }
-	entry.label = Window.FontString(frame)
-	entry.label:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, y)
-	entry.label:SetWidth(Summary.LABEL_WIDTH)
-	entry.label:SetJustifyH("LEFT")
-	noWrap(entry.label)
-	for i = 1, #Summary.COLUMNS do
-		local cell = Window.FontString(frame)
-		cell:SetPoint("TOPLEFT", frame, "TOPLEFT", Summary.LABEL_WIDTH + (i - 1) * Summary.COLUMN_WIDTH, y)
-		cell:SetWidth(Summary.COLUMN_WIDTH)
-		cell:SetJustifyH("RIGHT")
-		noWrap(cell)
-		entry.cells[i] = cell
-	end
-	pool[index] = entry
-	return entry
-end
-
--- The game tooltip, or nil on a client without one.
-local function tooltip()
-	if type(GameTooltip) == "table" and type(GameTooltip.SetOwner) == "function" then
-		return GameTooltip
-	end
-	return nil
-end
-
--- Shows owner.tip ({ title, lines = { { label, value } } }) in the game tooltip.
-local function showTooltip(owner)
-	local tip = tooltip()
-	if tip == nil or type(owner.tip) ~= "table" then
-		return
-	end
-	tip:SetOwner(owner, "ANCHOR_RIGHT")
-	tip:ClearLines()
-	-- Only r, g, b: AddLine's fourth argument is the wrap flag, not an alpha.
-	local lr, lg, lb = ns.ColorRGBA("muted")
-	local vr, vg, vb = ns.ColorRGBA("text")
-	tip:AddLine(owner.tip.title, vr, vg, vb, true)
-	for _, pair in ipairs(owner.tip.lines or {}) do
-		if type(tip.AddDoubleLine) == "function" then
-			tip:AddDoubleLine(pair[1], pair[2], lr, lg, lb, vr, vg, vb)
-		else
-			tip:AddLine(pair[1] .. ": " .. pair[2], vr, vg, vb)
-		end
-	end
-	tip:Show()
-end
-
-local function hideTooltip(owner)
-	local tip = tooltip()
-	if tip == nil then
-		return
-	end
-	if type(tip.IsOwned) ~= "function" or tip:IsOwned(owner) then
-		tip:Hide()
+local function showTip(owner)
+	if type(owner.tip) == "table" then
+		Widgets.ShowTip(owner, owner.tip.title, owner.tip.lines)
 	end
 end
 
 -- An unnamed mouse area on the tab frame that shows its tip on hover.
-local function hoverArea(frame, x, y, width, height)
+local function hoverArea(frame)
 	local area = CreateFrame("Frame", nil, frame)
-	area:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
-	area:SetSize(width, height)
 	area:EnableMouse(true)
-	area:SetScript("OnEnter", showTooltip)
-	area:SetScript("OnLeave", hideTooltip)
+	area:SetScript("OnEnter", showTip)
+	area:SetScript("OnLeave", Widgets.HideTip)
+	area:Hide()
 	return area
 end
 
--- The extra widgets of a Form line, made the first time the line draws a strip or records.
-local function squares(frame, entry, index)
-	if entry.squares ~= nil then
-		return entry.squares, entry.after
-	end
-	local y = -(index - 1) * Summary.ROW_HEIGHT
-	local inset = (Summary.ROW_HEIGHT - Summary.SQUARE) / 2
-	entry.squares = {}
-	for i = 1, Summary.STRIP do
-		local x = Summary.LABEL_WIDTH + (i - 1) * (Summary.SQUARE + Summary.SQUARE_GAP)
-		local area = hoverArea(frame, x, y - inset, Summary.SQUARE, Summary.SQUARE)
-		area.texture = area:CreateTexture(nil, "ARTWORK")
-		area.texture:SetAllPoints(area)
-		entry.squares[i] = area
-	end
-	local afterX = Summary.LABEL_WIDTH + Summary.STRIP * (Summary.SQUARE + Summary.SQUARE_GAP) + Summary.SQUARE_GAP
-	entry.after = Window.FontString(frame)
-	entry.after:SetPoint("TOPLEFT", frame, "TOPLEFT", afterX, y)
-	entry.after:SetWidth(Summary.WIDTH - afterX)
-	entry.after:SetJustifyH("LEFT")
-	noWrap(entry.after)
-	return entry.squares, entry.after
+local function at(region, frame, x, y)
+	region:ClearAllPoints()
+	region:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
 end
 
-local function halves(frame, entry, index)
-	if entry.halves ~= nil then
-		return entry.halves
-	end
-	local y = -(index - 1) * Summary.ROW_HEIGHT
-	local width = math.floor(Summary.WIDTH / 2)
-	entry.halves = {}
-	for i = 1, 2 do
-		local area = hoverArea(frame, (i - 1) * width, y, width, Summary.ROW_HEIGHT)
-		area.text = Window.FontString(area, "GameFontHighlightSmall")
-		area.text:SetPoint("TOPLEFT", area, "TOPLEFT", 0, 0)
-		area.text:SetSize(width - Summary.SQUARE_GAP * 2, Summary.ROW_HEIGHT)
-		area.text:SetJustifyH("LEFT")
-		noWrap(area.text)
-		entry.halves[i] = area
-	end
-	return entry.halves
+local function smallText(frame, color, justify)
+	local text = Widgets.FontString(frame, "GameFontHighlightSmall")
+	text:SetJustifyH(justify or "LEFT")
+	Widgets.NoWrap(text)
+	Widgets.PaintText(text, color or "text")
+	text:Hide()
+	return text
 end
 
--- The hover area of a turn-ins line, as wide as the line.
-local function lineHover(frame, entry, index)
-	if entry.hover == nil then
-		entry.hover = hoverArea(frame, 0, -(index - 1) * Summary.ROW_HEIGHT, Summary.WIDTH, Summary.ROW_HEIGHT)
-	end
-	return entry.hover
+local function newTile(frame, index, width)
+	local tile = CreateFrame("Frame", nil, frame)
+	tile:SetPoint("TOPLEFT", frame, "TOPLEFT", (index - 1) * (width + Summary.GAP), 0)
+	tile:SetSize(width, Summary.TILE_HEIGHT)
+	Widgets.Fill(tile, "BACKGROUND", "panel")
+	Widgets.Border(tile, "border")
+	tile.caption = Widgets.FontString(tile, "GameFontHighlightSmall")
+	tile.caption:SetPoint("TOPLEFT", tile, "TOPLEFT", 8, -7)
+	Widgets.PaintText(tile.caption, "muted")
+	tile.note = Widgets.FontString(tile, "GameFontHighlightSmall")
+	tile.note:SetPoint("BOTTOMRIGHT", tile, "BOTTOMRIGHT", -8, 10)
+	Widgets.PaintText(tile.note, "muted")
+	tile.value = Widgets.FontString(tile, "GameFontHighlightLarge")
+	tile.value:SetPoint("BOTTOMLEFT", tile, "BOTTOMLEFT", 8, 8)
+	return tile
 end
 
--- Hides the Form and turn-ins widgets of a line, when it has any.
-local function hideExtras(entry)
-	if entry.hover ~= nil then
-		entry.hover.tip = nil
-		entry.hover:Hide()
+-- A label on the left and its value on the right of a line of the right column.
+local function pair(state, frame, index)
+	local entry = state.pairs[index]
+	if entry == nil then
+		entry = { label = smallText(frame, "muted"), value = smallText(frame, "text", "RIGHT") }
+		entry.label:SetWidth(Summary.PAIR_LABEL_WIDTH)
+		entry.value:SetWidth(Summary.RIGHT_WIDTH - Summary.PAIR_LABEL_WIDTH)
+		state.pairs[index] = entry
 	end
-	for _, area in ipairs(entry.squares or {}) do
+	return entry
+end
+
+local function hideAll(state)
+	for _, section in pairs(state.sections) do
+		section:Hide()
+	end
+	state.periodTable:Hide()
+	state.mapTable:Hide()
+	for _, area in ipairs(state.squares) do
 		area:Hide()
 	end
-	if entry.after ~= nil then
-		entry.after:Hide()
-	end
-	for _, area in ipairs(entry.halves or {}) do
-		area:Hide()
-	end
-end
-
-local function hide(entry)
-	entry.label:Hide()
-	for _, cell in ipairs(entry.cells) do
-		cell:Hide()
-	end
-	hideExtras(entry)
-end
-
-local function draw(entry, data)
-	hideExtras(entry)
-	if data.kind == "records" then
+	state.recent:Hide()
+	for _, entry in ipairs(state.pairs) do
 		entry.label:Hide()
-	else
-		entry.label:SetText(data.label)
-		local width = Summary.LABEL_WIDTH
-		if data.full then
-			width = Summary.WIDTH
-		elseif data.fold or data.wide then
-			width = Summary.LABEL_WIDTH * 2
-		end
-		entry.label:SetWidth(width)
-		local muted = data.header or data.fold or data.kind == "strip"
-		Window.PaintText(entry.label, muted and "muted" or "text")
-		entry.label:Show()
+		entry.value:Hide()
 	end
-	for i, cell in ipairs(entry.cells) do
-		local value = data.cells and data.cells[i]
-		if value ~= nil then
-			cell:SetText(value.text)
-			Window.PaintText(cell, value.color)
-			cell:Show()
-		else
-			cell:SetText("")
-			cell:Hide()
-		end
+	for _, area in ipairs(state.records) do
+		area:Hide()
 	end
-end
-
--- A strip line: the label, one square per result (oldest on the left), then the text.
-local function drawStrip(frame, entry, index, data)
-	draw(entry, data)
-	local areas, after = squares(frame, entry, index)
-	for i, area in ipairs(areas) do
-		local square = data.squares[i]
-		if square ~= nil then
-			Window.PaintTexture(area.texture, square.color)
-			area.tip = square
-			area:Show()
-		else
-			area.tip = nil
-			area:Hide()
-		end
-	end
-	after:SetText(data.text)
-	Window.PaintText(after, "text")
-	after:Show()
-end
-
--- A records line: up to two records, each with its full line in the tooltip.
-local function drawRecords(frame, entry, index, data)
-	draw(entry, data)
-	for i, area in ipairs(halves(frame, entry, index)) do
-		local text = data.records[i]
-		if text ~= nil then
-			area.text:SetText(text)
-			Window.PaintText(area.text, "text")
-			area.tip = { title = text }
-			area:Show()
-		else
-			area.tip = nil
-			area:Hide()
-		end
-	end
-end
-
--- A turn-ins line: the text, with every number again in the tooltip.
-local function drawTurnIns(frame, entry, index, data)
-	draw(entry, data)
-	local area = lineHover(frame, entry, index)
-	area.tip = data.tip
-	area:Show()
+	state.turninHover:Hide()
+	state.reputation:Hide()
 end
 
 -- Window.RegisterTab keeps a tab's frame when the tab registers again, so build can run
--- twice on the same frame: the lines already made stay in the pool (hidden until the next
--- refresh draws them) instead of being orphaned on screen.
-local function build(frame)
-	local pool = lines[frame]
-	if pool == nil then
-		lines[frame] = {}
+-- twice on the same frame: what the first build made is hidden and reused by the next
+-- refresh instead of being left on screen.
+local function build(frame, ctx)
+	local state = states[frame]
+	if state ~= nil then
+		hideAll(state)
 		return
 	end
-	for _, entry in ipairs(pool) do
-		hide(entry)
+	local width = (ctx and ctx.width) or Window.ContentSize()
+	state = { width = width, tiles = {}, squares = {}, pairs = {}, records = {} }
+
+	local tileWidth = math.floor((width - 4 * Summary.GAP) / 5)
+	for i = 1, 5 do
+		state.tiles[i] = newTile(frame, i, tileWidth)
 	end
+
+	state.sections = {
+		period = Widgets.Section(frame, Summary.PERIOD_TITLE),
+		maps = Widgets.Section(frame, "By map"),
+		form = Widgets.Section(frame, "Form"),
+		records = Widgets.Section(frame, "Records"),
+		turnins = Widgets.Section(frame, "Mark turn-ins"),
+	}
+	state.periodTable = Widgets.Table(frame, {
+		labelWidth = Summary.LABEL_WIDTH,
+		columnWidth = Summary.COLUMN_WIDTH,
+		columns = #Summary.COLUMNS,
+		lineHeight = Summary.ROW_HEIGHT,
+	})
+	state.mapTable = Widgets.Table(frame, {
+		labelWidth = Summary.MAP_LABEL_WIDTH,
+		columnWidths = Summary.MAP_COLUMN_WIDTHS,
+		lineHeight = Summary.ROW_HEIGHT,
+	})
+
+	for i = 1, Summary.STRIP do
+		local area = hoverArea(frame)
+		area:SetSize(Summary.SQUARE, Summary.SQUARE)
+		area.texture = area:CreateTexture(nil, "ARTWORK")
+		area.texture:SetAllPoints(area)
+		state.squares[i] = area
+	end
+	state.recent = smallText(frame, "text", "RIGHT")
+	state.turninHover = hoverArea(frame)
+	state.reputation = smallText(frame, "muted")
+	state.reputation:SetWidth(Summary.RIGHT_WIDTH)
+	states[frame] = state
+end
+
+-- A record line: the text, cut to the column's width, with the whole of it on hover.
+local function record(state, frame, index)
+	local area = state.records[index]
+	if area == nil then
+		area = hoverArea(frame)
+		area:SetSize(state.mapTable.width, Summary.SMALL_ROW_HEIGHT)
+		area.text = smallText(area)
+		area.text:SetPoint("TOPLEFT", area, "TOPLEFT", 0, 0)
+		area.text:SetWidth(state.mapTable.width)
+		area.text:Show()
+		state.records[index] = area
+	end
+	return area
 end
 
 local function refresh(frame, ctx)
-	if lines[frame] == nil then
-		lines[frame] = {}
+	if states[frame] == nil then
+		build(frame, ctx)
 	end
+	local state = states[frame]
 	local dateTable
 	if type(date) == "function" and ctx.now ~= nil then
 		dateTable = date("*t", ctx.now)
 	end
-	local maxRows = math.floor((ctx.height or 0) / Summary.ROW_HEIGHT)
 	local honorNow = ns.Tracker and ns.Tracker.ReadHonor() or nil
 	local dateFn = type(date) == "function" and date or nil
 	-- The names are read only when a turn-in is shown; a missing game layer shows the IDs.
@@ -650,50 +573,102 @@ local function refresh(frame, ctx)
 		local ok, result = pcall(ns.GameTurnIns.Names)
 		names = ok and result or nil
 	end
-	local rows = Summary.Rows(Summary.Data(ctx, dateTable, honorNow, dateFn, names), maxRows)
+	local layout = Summary.Layout(Summary.Data(ctx, dateTable, honorNow, dateFn, names), ctx.height)
+	hideAll(state)
 
-	local index = 0
-	for _, data in ipairs(rows.top) do
-		index = index + 1
-		draw(line(frame, index), data)
+	for i, tile in ipairs(state.tiles) do
+		local data = layout.tiles[i]
+		tile.caption:SetText(data.caption)
+		tile.value:SetText(data.value)
+		tile.note:SetText(data.note or "")
 	end
-	index = index + 1 -- a blank line between the two tables
-	hide(line(frame, index))
-	for _, data in ipairs(rows.maps) do
-		index = index + 1
-		draw(line(frame, index), data)
-	end
-	if #rows.turnins > 0 then
-		index = index + 1 -- a blank line before the turn-ins section
-		hide(line(frame, index))
-		for _, data in ipairs(rows.turnins) do
-			index = index + 1
-			local entry = line(frame, index)
-			if data.kind == "turnins" then
-				drawTurnIns(frame, entry, index, data)
-			else
-				draw(entry, data)
-			end
+
+	local sections = state.sections
+	local y = Summary.TILE_HEIGHT + Summary.GAP
+	sections.period:SetText(layout.periodTitle)
+	sections.period:SetNote(layout.periodNote)
+	sections.period:Place(0, y, state.width)
+	state.periodTable:Draw(layout.periods, 0, y + Widgets.SECTION_HEIGHT)
+
+	-- Left column: the maps, then the records.
+	local top = layout.columnsTop
+	local line = Summary.SMALL_ROW_HEIGHT
+	local form = layout.form
+	sections.maps:Place(0, top, state.mapTable.width)
+	y = top + Widgets.SECTION_HEIGHT
+	y = y + state.mapTable:Draw(layout.maps, 0, y) + Summary.GAP
+	if form ~= nil and #form.records > 0 then
+		sections.records:Place(0, y, state.mapTable.width)
+		y = y + Widgets.SECTION_HEIGHT
+		for i, text in ipairs(form.records) do
+			local area = record(state, frame, i)
+			at(area, frame, 0, y)
+			area.text:SetText(text)
+			area.tip = { title = text }
+			area:Show()
+			y = y + line
 		end
 	end
-	if #rows.form > 0 then
-		index = index + 1 -- a blank line before the Form section
-		hide(line(frame, index))
-		for _, data in ipairs(rows.form) do
-			index = index + 1
-			local entry = line(frame, index)
-			if data.kind == "strip" then
-				drawStrip(frame, entry, index, data)
-			elseif data.kind == "records" then
-				drawRecords(frame, entry, index, data)
-			else
-				draw(entry, data)
+
+	-- Right column: form and turn-ins, each only when it has something to show.
+	local x = state.width - Summary.RIGHT_WIDTH
+	local used = 0
+	local function drawPair(label, value)
+		used = used + 1
+		local entry = pair(state, frame, used)
+		at(entry.label, frame, x, y)
+		entry.label:SetText(label)
+		entry.label:Show()
+		at(entry.value, frame, x + Summary.PAIR_LABEL_WIDTH, y)
+		entry.value:SetText(value)
+		entry.value:Show()
+		y = y + line
+	end
+
+	y = top
+	if form ~= nil then
+		sections.form:Place(x, y, Summary.RIGHT_WIDTH)
+		y = y + Widgets.SECTION_HEIGHT
+		-- The strip: one square per result, oldest on the left, then the recent winrate.
+		for i, area in ipairs(state.squares) do
+			local square = form.strip[i]
+			if square ~= nil then
+				at(area, frame, x + (i - 1) * (Summary.SQUARE + Summary.SQUARE_GAP), y)
+				Widgets.PaintTexture(area.texture, square.color)
+				area.tip = square
+				area:Show()
 			end
 		end
+		state.recent:ClearAllPoints()
+		state.recent:SetPoint("TOPRIGHT", frame, "TOPLEFT", x + Summary.RIGHT_WIDTH, -y)
+		state.recent:SetText(form.recent)
+		state.recent:Show()
+		y = y + Summary.SQUARE + Summary.GAP
+		for _, streak in ipairs(form.streaks) do
+			drawPair(streak[1], streak[2])
+		end
+		y = y + Summary.GAP
 	end
-	local pool = lines[frame]
-	for i = index + 1, #pool do
-		hide(pool[i])
+
+	local turnins = layout.turnins
+	if turnins ~= nil then
+		sections.turnins:Place(x, y, Summary.RIGHT_WIDTH)
+		y = y + Widgets.SECTION_HEIGHT
+		local first = y
+		for _, period in ipairs(turnins.periods) do
+			drawPair(period[1], period[2])
+		end
+		if turnins.reputation ~= nil then
+			at(state.reputation, frame, x, y)
+			state.reputation:SetText("Reputation: " .. turnins.reputation)
+			state.reputation:Show()
+			y = y + line
+		end
+		-- Every number again, with the marks and factions by name, on hover.
+		at(state.turninHover, frame, x, first)
+		state.turninHover:SetSize(Summary.RIGHT_WIDTH, y - first)
+		state.turninHover.tip = turnins.tip
+		state.turninHover:Show()
 	end
 end
 

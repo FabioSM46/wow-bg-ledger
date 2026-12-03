@@ -14,6 +14,8 @@ describe("ExportDialog", function()
 		"Logic/Export.lua",
 		"Game/Slash.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Chat.lua",
 		"Views/ExportDialog.lua",

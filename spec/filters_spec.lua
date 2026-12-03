@@ -15,6 +15,8 @@ describe("Filters", function()
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Filters.lua",
 		"Views/Chat.lua",
@@ -38,7 +40,12 @@ describe("Filters", function()
 	end
 
 	local function start(matches)
-		game.setGlobal("BGLedgerDB", { schemaVersion = 2, chars = { [KEY] = { matches = matches or {} } } })
+		-- The History tab is the saved one: it follows every filter.
+		game.setGlobal("BGLedgerDB", {
+			schemaVersion = 2,
+			chars = { [KEY] = { matches = matches or {} } },
+			settings = { window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" } },
+		})
 		ns = helper.load(FILES)
 		Window, Filters = ns.Window, ns.Filters
 		game.fire("ADDON_LOADED", "BGLedger")
@@ -52,9 +59,32 @@ describe("Filters", function()
 		return out
 	end
 
-	local function click(kind, mouseButton)
+	local function click(kind)
 		local button = kind == "reset" and Filters.ui.reset or Filters.ui.buttons[kind]
-		button.scripts.OnClick(button, mouseButton or "LeftButton")
+		button.scripts.OnClick(button, "LeftButton")
+	end
+
+	-- The visible lines of the open list of choices, in order: { text = line }.
+	local function menuLines()
+		local lines = {}
+		for _, frame in ipairs(game.frames) do
+			if frame.kind == "Button" and frame.mark ~= nil and frame:IsVisible() then
+				lines[#lines + 1] = frame
+			end
+		end
+		return lines
+	end
+
+	-- Opens a filter's list and clicks the line that reads text.
+	local function pick(kind, text)
+		click(kind)
+		for _, line in ipairs(menuLines()) do
+			if line.label.text == text then
+				line.scripts.OnClick(line, "LeftButton")
+				return
+			end
+		end
+		error("no choice " .. text .. " in the " .. kind .. " list")
 	end
 
 	local function label(kind)
@@ -91,19 +121,38 @@ describe("Filters", function()
 			start({})
 		end)
 
-		it("cycles forward and back, wrapping at both ends", function()
-			local options = { Filters.ALL, "a", "b" }
-			assert.are.equal("a", Filters.Next(options, Filters.ALL, 1))
-			assert.are.equal("b", Filters.Next(options, "a", 1))
-			assert.are.equal(Filters.ALL, Filters.Next(options, "b", 1))
-			assert.are.equal("b", Filters.Next(options, Filters.ALL, -1))
-			assert.are.equal(Filters.ALL, Filters.Next(options, "a", -1))
+		it("lists the lines of a filter's list, the current choice checked", function()
+			local list = { match("A|B", "win", NOW), match("Arathi Basin", "loss", NOW) }
+			assert.are.same({
+				{ value = Filters.ALL, text = "All", color = "text", checked = false },
+				{ value = "Arathi Basin", text = "Arathi Basin", color = "text", checked = false },
+				{ value = "A|B", text = "A||B", color = "text", checked = true },
+			}, Filters.Items("map", list, { map = "A|B" }))
+			local results = Filters.Items("result", list, {})
+			assert.are.same({ value = Filters.ALL, text = "All", color = "text", checked = true }, results[1])
+			assert.are.same({ value = "win", text = "Win", color = "win", checked = false }, results[2])
+			assert.are.same({ value = "loss", text = "Loss", color = "loss", checked = false }, results[3])
+			local periods = Filters.Items("period", list, { period = "week" })
+			assert.are.same({ value = "all", text = "All time", color = "text", checked = false }, periods[1])
+			assert.are.same({ value = "week", text = "This week", color = "text", checked = true }, periods[3])
 		end)
 
-		it("falls back to the first choice for an unknown current value", function()
-			assert.are.equal(Filters.ALL, Filters.Next({ Filters.ALL, "a" }, "gone", 1))
-			assert.are.equal(Filters.ALL, Filters.Next({ Filters.ALL, "a" }, "gone", -1))
-			assert.is_nil(Filters.Next({}, "a", 1))
+		it("tells a filter that keeps only some matches from one on All", function()
+			assert.is_false(Filters.Active({ period = "all" }))
+			assert.is_false(Filters.Active(nil))
+			assert.is_true(Filters.Active({ map = "A", period = "all" }))
+			assert.is_true(Filters.Active({ map = "A", period = "all" }, "map"))
+			assert.is_false(Filters.Active({ map = "A", period = "all" }, "result"))
+			assert.is_true(Filters.Active({ period = "today" }, "period"))
+			assert.is_true(Filters.Active({ result = "win" }))
+		end)
+
+		it("counts the matches shown out of those recorded", function()
+			assert.are.equal("40 matches", Filters.CountText(40, 40))
+			assert.are.equal("1 match", Filters.CountText(1, 1))
+			assert.are.equal("12 of 40 matches", Filters.CountText(12, 40))
+			assert.are.equal("0 of 1 matches", Filters.CountText(0, 1))
+			assert.are.equal("0 matches", Filters.CountText(nil, nil))
 		end)
 
 		it("lists the choices of each filter, All first", function()
@@ -189,7 +238,7 @@ describe("Filters", function()
 			assert.is_nil(game.global("BGLedgerDB").settings and game.global("BGLedgerDB").settings.filter)
 		end)
 
-		it("cycles each button both ways and filters every tab", function()
+		it("opens the list of a filter, picks a choice and filters every tab", function()
 			start(list)
 			local seen
 			Window.RegisterTab("history", nil, function(_, ctx)
@@ -200,47 +249,127 @@ describe("Filters", function()
 			assert.are.equal("Result: All", label("result"))
 			assert.are.equal("Period: All time", label("period"))
 			assert.are.equal(4, #seen)
+			assert.are.equal(0, #menuLines())
 
+			-- A click opens the list, every choice visible at once and the current one marked.
 			click("map")
+			local lines = menuLines()
+			assert.are.equal(4, #lines)
+			assert.are.equal("All", lines[1].label.text)
+			assert.is_true(lines[1].mark:IsShown())
+			assert.is_false(lines[2].mark:IsShown())
+			assert.are.equal(Filters.ui.buttons.map, ns.Menu.Owner())
+			-- A second click on the same filter closes it without changing anything.
+			click("map")
+			assert.are.equal(0, #menuLines())
+			assert.are.equal("Map: All", label("map"))
+
+			pick("map", "Alterac Valley")
+			assert.are.equal(0, #menuLines())
 			assert.are.equal("Map: Alterac Valley", label("map"))
 			assert.are.same({ "Alterac Valley/draw" }, maps(seen))
-			click("map")
-			click("map")
-			assert.are.equal("Map: Warsong Gulch", label("map"))
+			pick("map", "Warsong Gulch")
 			assert.are.same({ "Warsong Gulch/win", "Warsong Gulch/loss" }, maps(seen))
 			click("map")
-			assert.are.equal("Map: All", label("map"))
-			click("map", "RightButton")
-			assert.are.equal("Map: Warsong Gulch", label("map"))
+			assert.is_true(menuLines()[4].mark:IsShown())
+			click("map")
 
-			click("result")
-			click("result")
+			pick("result", "Loss")
 			assert.are.equal("Result: Loss", label("result"))
 			assert.are.same({ "Warsong Gulch/loss" }, maps(seen))
-			click("result", "RightButton")
-			assert.are.equal("Result: Win", label("result"))
+			pick("result", "Win")
 			assert.are.same({ "Warsong Gulch/win" }, maps(seen))
 
-			click("map")
-			click("result", "RightButton")
+			pick("map", "All")
+			pick("result", "All")
 			assert.are.equal("Result: All", label("result"))
-			click("period")
+			pick("period", "Today")
 			assert.are.equal("Period: Today", label("period"))
 			assert.are.same({ "Warsong Gulch/win", "Alterac Valley/draw" }, maps(seen))
-			click("period", "RightButton")
-			click("period", "RightButton")
-			assert.are.equal("Period: Last 30 days", label("period"))
+			pick("period", "Last 30 days")
 			assert.are.same({ "Warsong Gulch/win", "Arathi Basin/loss", "Alterac Valley/draw" }, maps(seen))
 			assert.are.same(maps(seen), maps(Window.GetFilteredMatches()))
 			assert.are.equal(0, #game.errors)
+		end)
+
+		it("marks an active filter, offers Reset only then and counts what is shown", function()
+			start(list)
+			Window.RegisterTab("history", nil, nil)
+			Window.Show()
+			local ui = Filters.ui
+			assert.is_false(ui.reset:IsShown())
+			assert.is_false(ui.buttons.map.isActive)
+			assert.are.equal("4 matches", ui.count.text)
+			assert.is_true(ui.count:IsVisible())
+
+			pick("map", "Warsong Gulch")
+			assert.is_true(ui.reset:IsVisible())
+			assert.is_true(ui.buttons.map.isActive)
+			assert.is_false(ui.buttons.result.isActive)
+			assert.are.equal("2 of 4 matches", ui.count.text)
+
+			click("reset")
+			assert.is_false(ui.reset:IsShown())
+			assert.are.equal("4 matches", ui.count.text)
+		end)
+
+		it("shows only the filters the selected tab follows", function()
+			start(list)
+			Window.RegisterTab("history", nil, nil)
+			Window.RegisterTab("trends", nil, nil, { ownMatches = true, filters = { "map", "result" } })
+			Window.RegisterTab("goals", nil, nil, { ownMatches = true, filters = false })
+			Window.Show()
+			local ui = Filters.ui
+			assert.is_true(ui.buttons.period:IsVisible())
+			assert.is_false(ui.note:IsShown())
+
+			Window.Select("trends")
+			assert.is_true(ui.buttons.map:IsVisible())
+			assert.is_true(ui.buttons.result:IsVisible())
+			assert.is_false(ui.buttons.period:IsShown())
+			assert.is_false(ui.count:IsShown())
+
+			Window.Select("goals")
+			for _, kind in ipairs(Filters.KINDS) do
+				assert.is_false(ui.buttons[kind]:IsShown(), kind)
+			end
+			assert.is_false(ui.reset:IsShown())
+			assert.is_true(ui.note:IsVisible())
+			assert.are.equal(Filters.NOTE, ui.note.text)
+
+			Window.Select("history")
+			assert.is_true(ui.buttons.period:IsVisible())
+			assert.is_true(ui.count:IsVisible())
+			assert.are.equal(0, #game.errors)
+		end)
+
+		it("closes an open list when the tab changes or the window closes", function()
+			start(list)
+			Window.Show()
+			click("map")
+			assert.is_true(ns.Menu.IsOpen())
+			Window.Select("summary")
+			assert.is_false(ns.Menu.IsOpen())
+			click("result")
+			assert.is_true(ns.Menu.IsOpen())
+			local root
+			for _, frame in ipairs(game.frames) do
+				if frame.parent == game.global("UIParent") and root == nil then
+					root = frame
+				end
+			end
+			-- The game runs OnHide when the frame hides; the stub does not.
+			Window.Hide()
+			root.scripts.OnHide(root)
+			assert.is_false(ns.Menu.IsOpen())
 		end)
 
 		it("says when the filters keep nothing, and Reset brings every match back", function()
 			start(list)
 			Window.RegisterTab("history", nil, nil)
 			Window.Show()
-			click("map") -- Alterac Valley
-			click("result") -- Win
+			pick("map", "Alterac Valley")
+			pick("result", "Win")
 			assert.are.equal(0, #Window.GetFilteredMatches())
 			local found = false
 			for _, frame in ipairs(game.frames) do
@@ -266,37 +395,13 @@ describe("Filters", function()
 				seen = ctx.filtered
 			end)
 			Window.Show()
-			click("map") -- Alterac Valley
+			pick("map", "Alterac Valley")
 			assert.are.equal(1, #seen)
 			table.remove(list, 4)
 			Window.Refresh()
 			assert.is_nil(Window.filter.map)
 			assert.are.equal("Map: All", label("map"))
 			assert.are.equal(3, #seen)
-		end)
-
-		it("shows the click hint only where a tooltip exists", function()
-			start(list)
-			Window.Show()
-			local button = Filters.ui.buttons.map
-			button.scripts.OnEnter(button)
-			button.scripts.OnLeave(button)
-			local shown
-			game.setGlobal("GameTooltip", {
-				SetOwner = function() end,
-				SetText = function(_, text)
-					shown = text
-				end,
-				Show = function() end,
-				Hide = function()
-					shown = nil
-				end,
-			})
-			button.scripts.OnEnter(button)
-			assert.are.equal(Filters.HINT, shown)
-			button.scripts.OnLeave(button)
-			assert.is_nil(shown)
-			game.setGlobal("GameTooltip", nil)
 		end)
 	end)
 end)

@@ -165,3 +165,28 @@ moved back after a loading screen. The targeted collectors reparent. Click, tool
 
 The addon is distributed under the MIT License, held by `FabioSM46`. `LICENSE` ships inside the
 release zip.
+
+## D15 — The window's controls: own widgets and an own dropdown list
+
+Every choice in the window used to be a cycle button: one click showed the next value, a right
+click the previous one, and nothing on screen said which values existed or that a right click
+did anything. The window now uses three controls, all in `Views/Widgets.lua` and
+`Views/Menu.lua`, made of plain frames, textures and font strings (the "No UI library" rule of
+`AGENTS.md`, D10, D12):
+
+- **A dropdown** where the choices are many or change with the data (the map, result and
+  period filters, the honor target, the reputation faction): a click opens the list of every
+  choice with the current one marked, a click on a line picks it, a click anywhere else closes
+  it. It is our own list and not the game's `UIDropDownMenu`, which is deprecated in modern
+  clients and unverified on interface 16001.
+- **A row of joined buttons** where the choices are few and fixed (the scope, the chart of the
+  Maps and Trends tabs, the Trends period, the export format): every choice is visible at once
+  and the selected one is filled.
+- **Tabs**, underlined when selected, in the order a first look needs them: Overview (the
+  `summary` key, the default tab), History, Maps (the `charts` key), Trends, Goals. The keys
+  stored in `settings.window.tab` do not change, so no migration is needed.
+
+The filter bar shows only the filters the selected tab follows (`Window.RegisterTab`'s
+`opts.filters`): a control that does nothing on a tab is hidden there, not explained by a note.
+No arrow glyph or arrow texture is assumed to exist on the client: the caret of a dropdown and
+of the sorted column is drawn from one-pixel textures.

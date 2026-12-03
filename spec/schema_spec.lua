@@ -7,7 +7,7 @@ describe("Schema", function()
 		Schema = helper.load({ "Logic/Result.lua", "Logic/Schema.lua" }).Schema
 	end)
 
-	local WINDOW_DEFAULTS = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" }
+	local WINDOW_DEFAULTS = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "summary" }
 	local MINIMAP_DEFAULTS = { angle = 225, hidden = false }
 	local GOALS_DEFAULTS = { honorTarget = 25000, standing = "exalted" }
 
@@ -154,7 +154,7 @@ describe("Schema", function()
 	end)
 
 	it("lists the window tabs in display order", function()
-		assert.are.same({ "history", "summary", "charts", "trends", "goals" }, Schema.VALID_TABS)
+		assert.are.same({ "summary", "history", "charts", "trends", "goals" }, Schema.VALID_TABS)
 	end)
 
 	describe("Defaults", function()
@@ -875,7 +875,7 @@ describe("Schema", function()
 				local db = Schema.Migrate(v2Store())
 				db.settings.window.tab = tab
 				local window = Schema.WindowSettings(db)
-				assert.are.equal("history", window.tab)
+				assert.are.equal("summary", window.tab)
 				assert.are.equal("TOPLEFT", window.point)
 				assert.are.equal(120.5, window.x)
 			end
