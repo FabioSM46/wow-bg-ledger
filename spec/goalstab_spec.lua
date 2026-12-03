@@ -25,6 +25,8 @@ describe("GoalsTab", function()
 		"Game/Tracker.lua",
 		"Game/Goals.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Charts.lua",
 		"Views/Filters.lua",
@@ -387,7 +389,7 @@ describe("GoalsTab", function()
 		end)
 	end)
 
-	describe("Faction and cycles", function()
+	describe("Faction and choices", function()
 		before_each(function()
 			start(nil)
 		end)
@@ -408,37 +410,74 @@ describe("GoalsTab", function()
 			assert.are.same({ "auto" }, GoalsTab.FactionOptions(nil))
 		end)
 
-		it("cycles the honor target presets through the goal settings", function()
+		it("offers the honor presets the cap allows, and the current target when it is none", function()
+			assert.are.same({ 25000, 15000, 10000 }, GoalsTab.HonorOptions(25000, 75000))
+			assert.are.same({ 25000, 15000, 10000 }, GoalsTab.HonorOptions(15000, nil))
+			-- A target set with /bgl goal honor is listed too, in its place.
+			assert.are.same({ 25000, 15000, 12345, 10000 }, GoalsTab.HonorOptions(12345, 75000))
+			-- The presets above the cap are left out; below every preset, the cap is the choice.
+			assert.are.same({ 10000 }, GoalsTab.HonorOptions(10000, 12000))
+			assert.are.same({ 5000 }, GoalsTab.HonorOptions(5000, 5000))
+			assert.are.same({ 5000, 4000 }, GoalsTab.HonorOptions(4000, 5000.5))
+			assert.are.same({ 25000, 15000, 10000 }, GoalsTab.HonorOptions(nil, nil))
+		end)
+
+		it("lists the honor targets with the current one checked", function()
+			assert.are.same({
+				{ value = 25000, text = "25000", checked = false },
+				{ value = 15000, text = "15000", checked = true },
+				{ value = 10000, text = "10000", checked = false },
+			}, GoalsTab.HonorItems(15000, 75000))
+		end)
+
+		it("lists the factions by name, automatic first, the current one checked", function()
+			local function nameOf(id)
+				return id == 730 and "Storm|pike" or nil
+			end
+			assert.are.same({
+				{ value = "auto", text = "Automatic", checked = true },
+				{ value = 730, text = "Storm||pike", checked = false },
+				{ value = 890, text = "faction 890", checked = false },
+			}, GoalsTab.FactionItems({ "auto", 730, 890 }, nil, nameOf))
+			local items = GoalsTab.FactionItems({ "auto", 730 }, 730, nameOf)
+			assert.is_false(items[1].checked)
+			assert.is_true(items[2].checked)
+			assert.are.same(
+				{ { value = "auto", text = "Automatic", checked = true } },
+				GoalsTab.FactionItems(nil, nil, nil)
+			)
+		end)
+
+		it("writes the honor target through the goal settings, capped like /bgl goal", function()
 			local db = {}
-			assert.are.equal(15000, GoalsTab.CycleHonor(db, 1, 25000))
+			assert.are.equal(15000, GoalsTab.SetHonor(db, 15000, 25000))
 			assert.are.equal(15000, db.settings.goals.honorTarget)
-			assert.are.equal(10000, GoalsTab.CycleHonor(db, 1, 25000))
-			assert.are.equal(25000, GoalsTab.CycleHonor(db, 1, 25000))
-			assert.are.equal(10000, GoalsTab.CycleHonor(db, -1, 25000))
-			db.settings.goals.honorTarget = 1234
-			assert.are.equal(25000, GoalsTab.CycleHonor(db, 1, nil))
-			assert.is_nil(GoalsTab.CycleHonor(nil, 1))
+			assert.are.equal(12000, GoalsTab.SetHonor(db, 25000, 12000))
+			-- Not a number: the target stays.
+			assert.are.equal(12000, GoalsTab.SetHonor(db, "many", 12000))
+			assert.is_nil(GoalsTab.SetHonor(nil, 15000))
 		end)
 
-		it("leaves out the presets above the game's cap", function()
+		it("writes the faction through the goal settings, back to automatic", function()
 			local db = {}
-			assert.are.equal(10000, GoalsTab.CycleHonor(db, 1, 12000))
-			assert.are.equal(10000, GoalsTab.CycleHonor(db, 1, 12000))
-			assert.are.equal(5000, GoalsTab.CycleHonor(db, 1, 5000))
-			assert.are.equal(5000, GoalsTab.CycleHonor(db, 1, 5000))
-			assert.are.equal(5000, GoalsTab.CycleHonor(db, -1, 5000))
-		end)
-
-		it("cycles the faction through the goal settings, back to automatic", function()
-			local db = {}
-			local options = { "auto", 730, 890 }
-			assert.are.equal(730, GoalsTab.CycleFaction(db, 1, options))
+			assert.are.equal(730, GoalsTab.SetFaction(db, 730))
 			assert.are.equal(730, db.settings.goals.faction)
-			assert.are.equal(890, GoalsTab.CycleFaction(db, 1, options))
-			assert.are.equal("auto", GoalsTab.CycleFaction(db, 1, options))
+			assert.are.equal("auto", GoalsTab.SetFaction(db, "auto"))
 			assert.is_nil(db.settings.goals.faction)
-			assert.are.equal(890, GoalsTab.CycleFaction(db, -1, options))
-			assert.is_nil(GoalsTab.CycleFaction(nil, 1, options))
+			assert.is_nil(GoalsTab.SetFaction(nil, 730))
+		end)
+
+		it("names each panel, its choice and the percentage of its bar", function()
+			local data = GoalsTab.Data(input())
+			assert.are.equal("Honor", data.honor.heading)
+			assert.are.equal("Target: 25000", data.honor.choice)
+			assert.are.equal("60%", data.honor.barText)
+			assert.are.equal("Reputation", data.reputation.heading)
+			assert.are.equal("Stormpike Guard", data.reputation.choice)
+			assert.are.equal("43%", data.reputation.barText)
+			data = GoalsTab.Data(input({ automatic = true, honor = false }))
+			assert.are.equal("Stormpike Guard (automatic)", data.reputation.choice)
+			assert.is_nil(data.honor.barText)
 		end)
 	end)
 
@@ -489,13 +528,29 @@ describe("GoalsTab", function()
 			ns.Window.Select("goals")
 		end
 
+		-- Opens a dropdown and clicks the line of its list that reads text.
+		local function pick(dropdown, text)
+			dropdown.scripts.OnClick(dropdown, "LeftButton")
+			for _, frame in ipairs(game.frames) do
+				if frame.kind == "Button" and frame.mark ~= nil and frame:IsVisible() and frame.label.text == text then
+					frame.scripts.OnClick(frame, "LeftButton")
+					return
+				end
+			end
+			error("no choice " .. text)
+		end
+
 		it("registers the goals tab with the honor and reputation blocks", function()
 			open(store(fixture()))
 			local text = shown()
-			assert.truthy(text:find("Honor target: 25000", 1, true))
-			assert.truthy(text:find("Faction: Stormpike Guard (automatic)", 1, true))
+			assert.truthy(text:find("Target: 25000", 1, true))
+			assert.truthy(text:find("Stormpike Guard (automatic)", 1, true))
 			assert.truthy(text:find("Current (this character)", 1, true))
-			assert.truthy(text:find("Reputation: Stormpike Guard", 1, true))
+			assert.truthy(text:find("Reputation", 1, true))
+			assert.truthy(text:find("60%", 1, true))
+			-- The filter bar says it does not apply instead of offering filters.
+			assert.truthy(text:find(ns.Filters.NOTE, 1, true))
+			assert.falsy(text:find("Map: All", 1, true))
 			assert.truthy(text:find("9000 / 21000", 1, true))
 			assert.truthy(text:find("Based on the last 20 matches (5 with honor).", 1, true))
 			assert.truthy(text:find("Pace of this character.", 1, true))
@@ -505,8 +560,9 @@ describe("GoalsTab", function()
 		it("draws a progress bar as wide as the progress", function()
 			open(store(fixture()))
 			local width = ns.Window.ContentSize()
-			local half = math.floor(width / 2)
-			local filled = math.floor((half - GoalsTab.GAP) * 0.6 + 0.5)
+			local half = math.floor((width - GoalsTab.GAP) / 2)
+			-- The panel less its insets and the room of the percentage.
+			local filled = math.floor((half - 2 * GoalsTab.INSET - 44) * 0.6 + 0.5)
 			local found = false
 			for _, frame in ipairs(game.frames) do
 				for _, region in ipairs(frame.regions or {}) do
@@ -521,21 +577,22 @@ describe("GoalsTab", function()
 		it("writes the honor preset and the faction through the goal settings", function()
 			local db = store(fixture())
 			open(db)
-			local honor = button("Honor target:")
-			honor.scripts.OnClick(honor, "LeftButton")
+			local honor = button("Target:")
+			pick(honor, "15000")
 			assert.are.equal(15000, db.settings.goals.honorTarget)
-			assert.truthy(shown():find("Honor target: 15000", 1, true))
-			honor.scripts.OnClick(honor, "RightButton")
+			assert.truthy(shown():find("Target: 15000", 1, true))
+			assert.is_false(ns.Menu.IsOpen())
+			pick(honor, "25000")
 			assert.are.equal(25000, db.settings.goals.honorTarget)
 
 			-- Only Stormpike Guard is visible to this character: automatic, then it.
-			local faction = button("Faction:")
-			faction.scripts.OnClick(faction, "LeftButton")
+			local faction = button("Stormpike Guard (automatic)")
+			pick(faction, "Stormpike Guard")
 			assert.are.equal(730, db.settings.goals.faction)
-			assert.truthy(shown():find("Faction: Stormpike Guard", 1, true))
-			assert.falsy(shown():find("(automatic)", 1, true))
-			faction.scripts.OnClick(faction, "LeftButton")
+			assert.are.equal("Stormpike Guard", faction.label.text)
+			pick(faction, "Automatic")
 			assert.is_nil(db.settings.goals.faction)
+			assert.are.equal("Stormpike Guard (automatic)", faction.label.text)
 			assert.are.same({}, game.errors)
 		end)
 
@@ -587,30 +644,32 @@ describe("GoalsTab", function()
 		it("hides the parts of an earlier build when the tab registers again", function()
 			open(store(fixture()))
 			local before = shown()
-			ns.Window.RegisterTab("goals", GoalsTab.Build, GoalsTab.Refresh, { ownMatches = true })
+			ns.Window.RegisterTab("goals", GoalsTab.Build, GoalsTab.Refresh, { ownMatches = true, filters = false })
 			assert.are.equal(before, shown())
 			assert.are.same({}, game.errors)
 		end)
 
-		it("fits the buttons and the longest block in the content frame", function()
+		it("fits the two panels and the longest one's lines in the content frame", function()
 			start(nil)
 			local width, height = ns.Window.ContentSize()
 			local tab = GoalsTab
-			-- Title, ten rows, the bar, a two-line message and two notes.
-			local used = tab.BUTTON_HEIGHT
-				+ 2 * tab.GAP
-				+ tab.LINE_HEIGHT
-				+ 2
-				+ 10 * tab.LINE_HEIGHT
+			assert.is_true(tab.PANEL_HEIGHT <= height)
+			-- The title row, the bar, ten rows, a two-line message and two notes.
+			local used = tab.INSET
+				+ tab.BUTTON_HEIGHT
+				+ tab.GAP
 				+ tab.BAR_HEIGHT
-				+ 6
-				+ 2
+				+ tab.GAP
+				+ 10 * tab.LINE_HEIGHT
+				+ tab.GAP
 				+ 2 * tab.LINE_HEIGHT
-				+ 2
-				+ 2 * tab.LINE_HEIGHT
-			assert.is_true(used <= height)
-			assert.is_true(tab.HONOR_WIDTH + tab.FACTION_WIDTH + 12 + 150 <= width)
-			assert.is_true(tab.LABEL_WIDTH < math.floor(width / 2))
+				+ 2 * tab.NOTE_HEIGHT
+				+ tab.INSET
+			assert.is_true(used <= tab.PANEL_HEIGHT)
+			-- Each dropdown and its panel's title share the panel's top row.
+			local half = math.floor((width - tab.GAP) / 2)
+			assert.is_true(tab.FACTION_WIDTH + 100 <= half - 2 * tab.INSET)
+			assert.is_true(tab.HONOR_WIDTH + 100 <= half - 2 * tab.INSET)
 		end)
 	end)
 end)

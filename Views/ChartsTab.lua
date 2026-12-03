@@ -1,4 +1,4 @@
--- Views/ChartsTab.lua — the Charts tab of the /bgl show window: per-map winrate, wins and
+-- Views/ChartsTab.lua — the Maps tab of the /bgl show window: per-map winrate, wins and
 -- losses, honor and marks, next to the table that holds the same numbers.
 --
 -- Views layer: every number comes from Stats.ByMap over the filtered matches (ctx.filtered,
@@ -7,12 +7,13 @@
 -- maps that fit and lays the parts out. ChartsTab.Data takes plain data and is tested with
 -- busted; only build and refresh at the bottom create frames.
 --
---   top     the table: one row per charted map (games, W/L/D/left, winrate, honor, marks),
---           always visible; the maps past ChartsTab.MAX_MAPS are folded into
+--   top     "By map", the table: one row per charted map (games, W/L/D/left, winrate,
+--           honor, marks), always visible; the maps past ChartsTab.MAX_MAPS are folded into
 --           "...and N more maps"
---   bottom  one chart at a time, picked by a row of buttons (one thing per tab): winrate
---           (ratio axis), W/L stacked (win, loss, neutral), honor, marks. Each chart is a
---           toolkit handle made the first time it is shown and redrawn with :Update.
+--   bottom  "Chart": one chart at a time, picked from a row of joined buttons with the shown
+--           one selected (one thing per tab): winrate (ratio axis), wins and losses stacked
+--           (win, loss, neutral), honor, marks. Each chart is a toolkit handle made the
+--           first time it is shown and redrawn with :Update.
 --
 -- The window shell (Views/Window.lua) handles the states every tab shares: unusable saved
 -- data, no match yet, no match for the filters and the match in progress.
@@ -25,12 +26,14 @@ local Stats = assert(ns.Stats, "Logic/Stats.lua must be loaded before Views/Char
 local ChartData = assert(ns.ChartData, "Logic/ChartData.lua must be loaded before Views/ChartsTab.lua")
 local Window = assert(ns.Window, "Views/Window.lua must be loaded before Views/ChartsTab.lua")
 local Charts = assert(ns.Charts, "Views/Charts.lua must be loaded before Views/ChartsTab.lua")
+local Widgets = assert(ns.Widgets, "Views/Widgets.lua must be loaded before Views/ChartsTab.lua")
 
 ChartsTab.MAX_MAPS = 8
 
 -- The charts, in the order of their buttons.
 ChartsTab.VIEWS = { "winrate", "wl", "honor", "marks" }
-ChartsTab.VIEW_LABELS = { winrate = "Winrate", wl = "W/L", honor = "Honor", marks = "Marks" }
+ChartsTab.VIEW_LABELS = { winrate = "Winrate", wl = "Wins / Losses", honor = "Honor", marks = "Marks" }
+ChartsTab.VIEW_WIDTHS = { winrate = 80, wl = 110, honor = 70, marks = 70 }
 ChartsTab.DEFAULT_VIEW = "winrate"
 
 -- The table columns after the map column.
@@ -39,17 +42,16 @@ ChartsTab.COLUMNS = { "Games", "W", "L", "D", "Left", "Winrate", "Honor", "Marks
 -- Shown when the filtered matches hold no map with a result: there is nothing to chart.
 ChartsTab.NO_MAP = "No battleground with a map and a result to chart yet."
 
--- Geometry (pixels). The table takes at most MAX_MAPS + 2 lines (header and fold), the
--- buttons one row, the chart MAX_MAPS rows and its axis: about 310 px, inside the content
--- height of Window.ContentSize() with the filter bar.
-ChartsTab.LINE_HEIGHT = 14
-ChartsTab.LABEL_WIDTH = 130
-ChartsTab.COLUMN_WIDTH = 52
-ChartsTab.BUTTON_WIDTH = 70
-ChartsTab.BUTTON_HEIGHT = 18
-ChartsTab.GAP = 6
-ChartsTab.CHART_ROW_HEIGHT = 12
-ChartsTab.CHART_ROW_GAP = 3
+-- Geometry (pixels). The table takes at most MAX_MAPS + 2 lines (header and fold), then the
+-- chart picker one row and the chart MAX_MAPS rows and its axis: about 400 px, inside the
+-- content height of Window.ContentSize() with the filter bar.
+ChartsTab.LINE_HEIGHT = 16
+ChartsTab.LABEL_WIDTH = 150
+ChartsTab.COLUMN_WIDTH = 64
+ChartsTab.BUTTON_HEIGHT = 20
+ChartsTab.GAP = 8
+ChartsTab.CHART_ROW_HEIGHT = 16
+ChartsTab.CHART_ROW_GAP = 5
 
 -- The colour of each count column; every other cell is plain text.
 local COUNT_COLOR = { W = "win", L = "loss", D = "neutral", Left = "neutral" }
@@ -171,105 +173,16 @@ end
 
 -- Drawing ------------------------------------------------------------------------------
 
--- frame -> { lines = { { label, cells } }, buttons = { key -> button }, handles = { key ->
--- chart handle }, message, view }. Kept per frame so that a second build on the same
--- frame (Window.RegisterTab run again) reuses what the first one made.
+-- frame -> { sections, table, picker, handles = { key -> chart handle }, message, view }.
+-- Kept per frame so that a second build on the same frame (Window.RegisterTab run again)
+-- reuses what the first one made.
 local states = {}
 
-local function noWrap(fontString)
-	if type(fontString.SetWordWrap) == "function" then
-		fontString:SetWordWrap(false)
-	end
-end
-
-local function line(state, frame, index)
-	local entry = state.lines[index]
-	if entry ~= nil then
-		return entry
-	end
-	local y = -(index - 1) * ChartsTab.LINE_HEIGHT
-	entry = { cells = {} }
-	entry.label = Window.FontString(frame, "GameFontHighlightSmall")
-	entry.label:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, y)
-	entry.label:SetWidth(ChartsTab.LABEL_WIDTH)
-	entry.label:SetJustifyH("LEFT")
-	noWrap(entry.label)
-	for i = 1, #ChartsTab.COLUMNS do
-		local cell = Window.FontString(frame, "GameFontHighlightSmall")
-		cell:SetPoint("TOPLEFT", frame, "TOPLEFT", ChartsTab.LABEL_WIDTH + (i - 1) * ChartsTab.COLUMN_WIDTH, y)
-		cell:SetWidth(ChartsTab.COLUMN_WIDTH)
-		cell:SetJustifyH("RIGHT")
-		noWrap(cell)
-		entry.cells[i] = cell
-	end
-	state.lines[index] = entry
-	return entry
-end
-
-local function hideLine(entry)
-	entry.label:Hide()
-	for _, cell in ipairs(entry.cells) do
-		cell:Hide()
-	end
-end
-
-local function drawLine(entry, data)
-	entry.label:SetText(data.label)
-	entry.label:SetWidth(data.fold and ChartsTab.LABEL_WIDTH * 3 or ChartsTab.LABEL_WIDTH)
-	Window.PaintText(entry.label, (data.header or data.fold) and "muted" or "text")
-	entry.label:Show()
-	for i, cell in ipairs(entry.cells) do
-		local value = data.cells[i]
-		if value ~= nil then
-			cell:SetText(value.text)
-			Window.PaintText(cell, value.color)
-			cell:Show()
-		else
-			cell:SetText("")
-			cell:Hide()
-		end
-	end
-end
-
-local function paintButtons(state)
-	for key, button in pairs(state.buttons) do
-		if key == state.view then
-			button.active:Show()
-			Window.PaintText(button.label, "text")
-		else
-			button.active:Hide()
-			Window.PaintText(button.label, "muted")
-		end
-	end
-end
-
-local function newButton(state, frame, key)
-	local button = CreateFrame("Button", nil, frame)
-	button:SetSize(ChartsTab.BUTTON_WIDTH, ChartsTab.BUTTON_HEIGHT)
-	button.active = button:CreateTexture(nil, "BACKGROUND")
-	button.active:SetAllPoints(button)
-	Window.PaintTexture(button.active, "tabActive")
-	local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetAllPoints(button)
-	Window.PaintTexture(highlight, "highlight")
-	button.label = Window.FontString(button, "GameFontHighlightSmall")
-	button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-	button.label:SetText(ChartsTab.VIEW_LABELS[key])
-	button:SetScript("OnClick", function()
-		state.view = key
-		paintButtons(state)
-		Window.Refresh()
-	end)
-	return button
-end
-
 local function hideAll(state)
-	for _, entry in ipairs(state.lines) do
-		hideLine(entry)
-	end
-	for _, button in pairs(state.buttons) do
-		button:Hide()
-	end
+	state.sections.maps:Hide()
+	state.sections.chart:Hide()
+	state.table:Hide()
+	state.picker:Hide()
 	for _, handle in pairs(state.handles) do
 		handle:Hide()
 	end
@@ -285,11 +198,27 @@ local function build(frame)
 		hideAll(state)
 		return
 	end
-	state = { lines = {}, buttons = {}, handles = {}, view = ChartsTab.DEFAULT_VIEW }
-	for _, key in ipairs(ChartsTab.VIEWS) do
-		state.buttons[key] = newButton(state, frame, key)
-		state.buttons[key]:Hide()
+	state = { handles = {}, view = ChartsTab.DEFAULT_VIEW }
+	state.sections = { maps = Widgets.Section(frame, "By map"), chart = Widgets.Section(frame, "Chart") }
+	state.table = Widgets.Table(frame, {
+		labelWidth = ChartsTab.LABEL_WIDTH,
+		columnWidth = ChartsTab.COLUMN_WIDTH,
+		columns = #ChartsTab.COLUMNS,
+		lineHeight = ChartsTab.LINE_HEIGHT,
+	})
+	local items = {}
+	for i, key in ipairs(ChartsTab.VIEWS) do
+		items[i] = { key = key, label = ChartsTab.VIEW_LABELS[key], width = ChartsTab.VIEW_WIDTHS[key] }
 	end
+	state.picker = Widgets.Segmented(frame, items, {
+		height = ChartsTab.BUTTON_HEIGHT,
+		small = true,
+		onSelect = function(key)
+			state.view = key
+			Window.Refresh()
+		end,
+	})
+	state.picker:Hide()
 	state.message = Window.FontString(frame)
 	state.message:SetPoint("CENTER", frame, "CENTER", 0, 0)
 	Window.PaintText(state.message, "muted")
@@ -312,21 +241,17 @@ local function refresh(frame, ctx)
 	end
 	state.message:Hide()
 
-	for i, row in ipairs(data.rows) do
-		drawLine(line(state, frame, i), row)
-	end
-	for i = #data.rows + 1, #state.lines do
-		hideLine(state.lines[i])
-	end
+	local width = ctx.width or Window.ContentSize()
+	state.sections.maps:Place(0, 0, width)
+	local y = Widgets.SECTION_HEIGHT
+	y = y + state.table:Draw(data.rows, 0, y) + ChartsTab.GAP
 
-	local y = #data.rows * ChartsTab.LINE_HEIGHT + ChartsTab.GAP
-	for i, key in ipairs(ChartsTab.VIEWS) do
-		local button = state.buttons[key]
-		button:ClearAllPoints()
-		button:SetPoint("TOPLEFT", frame, "TOPLEFT", (i - 1) * (ChartsTab.BUTTON_WIDTH + 4), -y)
-		button:Show()
-	end
-	paintButtons(state)
+	state.sections.chart:Place(0, y, width)
+	y = y + Widgets.SECTION_HEIGHT
+	state.picker.frame:ClearAllPoints()
+	state.picker.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
+	state.picker:Select(state.view)
+	state.picker:Show()
 	y = y + ChartsTab.BUTTON_HEIGHT + ChartsTab.GAP
 
 	for key, handle in pairs(state.handles) do
@@ -338,7 +263,7 @@ local function refresh(frame, ctx)
 	local opts = {
 		x = 0,
 		y = y,
-		width = ctx.width,
+		width = width,
 		ratio = spec.ratio,
 		color = spec.color,
 		labelWidth = ChartsTab.LABEL_WIDTH,

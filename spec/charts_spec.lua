@@ -13,6 +13,8 @@ describe("Charts", function()
 		"Logic/Account.lua",
 		"Game/Slash.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Charts.lua",
 	}

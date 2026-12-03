@@ -18,6 +18,8 @@ describe("Summary", function()
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/History.lua",
 		"Views/Chat.lua",
@@ -196,8 +198,7 @@ describe("Summary", function()
 			assert.is_nil(Summary.TurnInData(nil, NOW, DATE, NAMES))
 			local c = ctx(fixture())
 			assert.is_nil(Summary.Data(c, DATE).turnins)
-			local rows = Summary.Rows(Summary.Data(c, DATE))
-			assert.are.same({}, rows.turnins)
+			assert.is_nil(Summary.Layout(Summary.Data(c, DATE)).turnins)
 		end)
 
 		it("reads every number from Logic/TurnInStats.lua", function()
@@ -206,13 +207,14 @@ describe("Summary", function()
 			local data = Summary.TurnInData(list, NOW, DATE, NAMES)
 			assert.are.equal(1, periods.today.count)
 			assert.are.equal(9, ns.TurnInStats.MarkTotal(periods.all.marks))
-			assert.are.equal(
-				"Turn-ins: today 1 (75 honor), this week 1 (75 honor), all time 3 (150 honor, 9 marks)",
-				data.line
-			)
-			assert.are.equal("Reputation from turn-ins: Alpha League +150, Beta Riders +20", data.reputation)
 			assert.are.same({
-				title = "Turn-ins",
+				{ "Today", "1 turn-in, 75 honor, 3 marks" },
+				{ "This week", "1 turn-in, 75 honor, 3 marks" },
+				{ "All time", "3 turn-ins, 150 honor, 9 marks" },
+			}, data.periods)
+			assert.are.equal("Alpha League +150, Beta Riders +20", data.reputation)
+			assert.are.same({
+				title = "Mark turn-ins",
 				lines = {
 					{ "Today", "1 turn-in, 75 honor, 3 marks" },
 					{ "This week", "1 turn-in, 75 honor, 3 marks" },
@@ -228,15 +230,12 @@ describe("Summary", function()
 		it("falls back to the IDs without names and leaves out what is unknown", function()
 			local data = Summary.TurnInData({ turnin(TODAY - 30 * 86400, nil, { [501] = 5 }) }, NOW, nil, nil)
 			-- No period bounds: only all time; no honor reported: no honor part.
-			assert.are.equal("Turn-ins: all time 1 (3 marks)", data.line)
-			assert.are.equal("Reputation from turn-ins: Faction 501 +5", data.reputation)
+			assert.are.same({ { "All time", "1 turn-in, 3 marks" } }, data.periods)
+			assert.are.equal("Faction 501 +5", data.reputation)
 			assert.are.same({ "Mark 101", "3" }, data.tip.lines[2])
 			data = Summary.TurnInData({ turnin(TODAY, 75, nil) }, NOW, DATE, NAMES)
 			assert.is_nil(data.reputation)
-			assert.are.equal(
-				"Turn-ins: today 1 (75 honor), this week 1 (75 honor), all time 1 (75 honor, 3 marks)",
-				data.line
-			)
+			assert.are.equal(3, #data.periods)
 		end)
 
 		it("comes from ctx.turnins, whatever the match filter", function()
@@ -254,162 +253,228 @@ describe("Summary", function()
 			assert.are.same(before, list)
 		end)
 
-		it("draws one line with its tooltip, then the reputation line", function()
+		it("reaches the layout as it is", function()
 			local c = ctx(fixture())
 			c.turnins = turnins()
-			local rows = Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES))
-			assert.are.equal(2, #rows.turnins)
-			assert.are.equal("turnins", rows.turnins[1].kind)
-			assert.is_true(rows.turnins[1].full)
-			assert.truthy(rows.turnins[1].label:find("^Turn%-ins: today 1"))
-			assert.are.equal("Turn-ins", rows.turnins[1].tip.title)
-			assert.truthy(rows.turnins[2].label:find("^Reputation from turn%-ins: "))
-			-- Without reputation the block is a single line.
-			c.turnins = { turnin(TODAY, 75, nil) }
-			assert.are.equal(1, #Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES)).turnins)
+			local data = Summary.Data(c, DATE, nil, nil, NAMES)
+			assert.are.equal(data.turnins, Summary.Layout(data).turnins)
 		end)
 	end)
 
-	describe("Rows", function()
+	describe("Tiles", function()
 		before_each(function()
 			start(nil)
 		end)
 
-		it("shows the numbers /bgl prints", function()
-			local rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE, 16412))
-			assert.are.same(
-				{
-					{ "", "Games", "W", "L", "D", "Left", "Winrate", "Honor", "Marks" },
-					{ "Total", "5", "2", "1", "1", "1", "40%", "100", "8" },
-					{ "Today", "2", "2", "0", "0", "0", "100%", "80", "6" },
-					{ "This week", "2", "2", "0", "0", "0", "100%", "80", "6" },
-					{ "All time", "5", "2", "1", "1", "1", "40%", "100", "8" },
-					{ "Honor now: 16412" },
-				},
-				(function()
-					local out = {}
-					for i, row in ipairs(rows.top) do
-						out[i] = texts(row)
-					end
-					return out
-				end)()
-			)
-			assert.are.same({ "Map", "Games", "W", "L", "D", "Left", "Winrate" }, texts(rows.maps[1]))
-			assert.are.same({ "Warsong Gulch", "3", "2", "1", "", "", "67%" }, texts(rows.maps[2]))
-			assert.are.same({ "Arathi Basin", "2", "0", "0", "1", "1", "0%" }, texts(rows.maps[3]))
-			assert.are.equal(3, #rows.maps)
+		local function tile(tiles, caption)
+			for _, entry in ipairs(tiles) do
+				if entry.caption == caption then
+					return entry
+				end
+			end
+			return nil
+		end
+
+		it("shows the main numbers of the matches the filters keep", function()
+			local data = Summary.Data(ctx(fixture()), DATE)
+			local tiles = Summary.Tiles(data.total, data.filtered)
+			assert.are.equal(5, #tiles)
+			assert.are.equal("5", tile(tiles, "Matches").value)
+			assert.is_nil(tile(tiles, "Matches").note)
+			assert.are.equal("40%", tile(tiles, "Winrate").value)
+			assert.are.equal("100", tile(tiles, "Honor gained").value)
+			assert.are.equal("8", tile(tiles, "Marks").value)
 		end)
 
-		it("ends the top table with the game's honor total, - when unreadable", function()
-			local rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE, 250))
-			local last = rows.top[#rows.top]
-			assert.are.equal("Honor now: 250", last.label)
-			assert.is_true(last.wide)
-			assert.are.same({}, last.cells)
-			assert.are.equal(Chat.HonorNowLine(250), last.label)
+		it("paints wins and losses in their colours and notes draws and early leaves", function()
+			local data = Summary.Data(ctx(fixture()), DATE)
+			local record = tile(Summary.Tiles(data.total, false), "Wins / Losses")
+			assert.are.equal("|c" .. ns.Colors.win .. "2|r / |c" .. ns.Colors.loss .. "1|r", record.value)
+			assert.are.equal("1 draw, 1 left", record.note)
+			local wins = { match("Warsong Gulch", "win", TODAY, 10) }
+			assert.is_nil(tile(Summary.Tiles(Summary.Data(ctx(wins), DATE).total, false), "Wins / Losses").note)
+		end)
 
-			rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE, nil))
-			assert.are.equal("Honor now: -", rows.top[#rows.top].label)
+		it("marks the matches as a selection when a filter keeps only some", function()
+			local matches = fixture()
+			local data = Summary.Data(ctx(matches, { matches[1] }), DATE)
+			local first = Summary.Tiles(data.total, data.filtered)[1]
+			assert.are.equal("1", first.value)
+			assert.are.equal("filtered", first.note)
+		end)
+
+		it("shows - for what a summary does not have", function()
+			local tiles = Summary.Tiles({}, false)
+			assert.are.equal("-", tile(tiles, "Matches").value)
+			assert.are.equal("-", tile(tiles, "Winrate").value)
+			assert.are.equal("-", tile(Summary.Tiles(nil, false), "Marks").value)
+		end)
+	end)
+
+	describe("Layout", function()
+		before_each(function()
+			start(nil)
+		end)
+
+		local function all(rows)
+			local out = {}
+			for i, row in ipairs(rows) do
+				out[i] = texts(row)
+			end
+			return out
+		end
+
+		it("shows the numbers /bgl prints", function()
+			local layout = Summary.Layout(Summary.Data(ctx(fixture()), DATE, 16412))
+			assert.are.same({
+				{ "", "Games", "W", "L", "D", "Left", "Winrate", "Honor", "Marks" },
+				{ "Today", "2", "2", "0", "0", "0", "100%", "80", "6" },
+				{ "This week", "2", "2", "0", "0", "0", "100%", "80", "6" },
+				{ "All time", "5", "2", "1", "1", "1", "40%", "100", "8" },
+			}, all(layout.periods))
+			assert.are.same({
+				{ "Map", "Games", "W", "L", "D", "Left", "Winrate" },
+				{ "Warsong Gulch", "3", "2", "1", "", "", "67%" },
+				{ "Arathi Basin", "2", "0", "0", "1", "1", "0%" },
+			}, all(layout.maps))
+			assert.is_true(layout.periods[1].header)
+			assert.is_true(layout.maps[1].header)
+		end)
+
+		it("notes the game's honor total next to the period title, - when unreadable", function()
+			local layout = Summary.Layout(Summary.Data(ctx(fixture()), DATE, 250))
+			assert.are.equal("Honor now: 250", layout.periodNote)
+			assert.are.equal(Chat.HonorNowLine(250), layout.periodNote)
+			assert.are.equal("Honor now: -", Summary.Layout(Summary.Data(ctx(fixture()), DATE, nil)).periodNote)
+		end)
+
+		it("says the periods ignore the filters only while a filter keeps some matches out", function()
+			local matches = fixture()
+			assert.are.equal(Summary.PERIOD_TITLE, Summary.Layout(Summary.Data(ctx(matches), DATE)).periodTitle)
+			local layout = Summary.Layout(Summary.Data(ctx(matches, { matches[1] }), DATE))
+			assert.are.equal(Summary.PERIOD_TITLE_FILTERED, layout.periodTitle)
+			-- The periods still count every match; the maps only the filtered ones.
+			assert.are.equal("5", layout.periods[#layout.periods].cells[1].text)
+			assert.are.same({ "Warsong Gulch", "1", "1", "0", "", "", "100%" }, texts(layout.maps[2]))
+			assert.are.equal(2, #layout.maps)
+		end)
+
+		it("leaves out today and this week without a readable clock", function()
+			local layout = Summary.Layout(Summary.Data(ctx(fixture()), nil))
+			assert.are.same({ "", "All time" }, { layout.periods[1].label, layout.periods[2].label })
+			assert.are.equal(2, #layout.periods)
 		end)
 
 		it("colours only the result counts", function()
-			local rows = Summary.Rows(Summary.Data(ctx(fixture()), DATE))
+			local layout = Summary.Layout(Summary.Data(ctx(fixture()), DATE))
 			local colors = {}
-			for i, cell in ipairs(rows.top[2].cells) do
+			for i, cell in ipairs(layout.periods[2].cells) do
 				colors[i] = cell.color
 			end
 			assert.are.same({ "text", "win", "loss", "neutral", "neutral", "text", "text", "text" }, colors)
-			assert.are.equal("muted", rows.top[1].cells[1].color)
+			assert.are.equal("muted", layout.periods[1].cells[1].color)
 		end)
 
 		it("shows - for a winrate that cannot be computed", function()
 			local unusual = settings()
 			unusual.winrateCountsDrawsAndLeaves = false
-			local matches = { match("Arathi Basin", "draw", TODAY + 10, 0) }
-			local c = ctx(matches)
+			local c = ctx({ match("Arathi Basin", "draw", TODAY + 10, 0) })
 			c.settings = unusual
-			local rows = Summary.Rows(Summary.Data(c, DATE))
-			assert.are.equal("-", rows.top[2].cells[6].text)
-			assert.are.equal("-", rows.maps[2].cells[6].text)
-		end)
-
-		it("renders each winrate as the same text /bgl prints", function()
-			local cases = {
-				{ fixture(), settings() },
-				{ { match("Arathi Basin", "draw", TODAY + 10, 0) }, settings() },
-			}
-			cases[2][2].winrateCountsDrawsAndLeaves = false
-			for _, case in ipairs(cases) do
-				local matches, rules = case[1], case[2]
-				local c = ctx(matches)
-				c.settings = rules
-				local rows = Summary.Rows(Summary.Data(c, DATE))
-				local chat = Chat.FormatSummary(Chat.Collect(matches, nil, rules, NOW, DATE), {})
-				local labels =
-					{ Total = "Total", Today = "Today", ["This week"] = "This week", ["All time"] = "All time" }
-				local found = 0
-				for _, text in ipairs(chat) do
-					for i = 2, #rows.top - 1 do
-						local row = rows.top[i]
-						local prefix = labels[row.label] .. ": "
-						if text:sub(1, #prefix) == prefix then
-							assert.truthy(text:find("winrate " .. row.cells[6].text .. ",", 1, true))
-							found = found + 1
-						end
-					end
-					for i = 2, #rows.maps do
-						local row = rows.maps[i]
-						local prefix = "  " .. row.label .. ": "
-						if text:sub(1, #prefix) == prefix then
-							assert.are.equal("winrate " .. row.cells[6].text, text:match("winrate %S+$"))
-							found = found + 1
-						end
-					end
-				end
-				assert.are.equal(#rows.top - 2 + #rows.maps - 1, found)
-			end
+			local layout = Summary.Layout(Summary.Data(c, DATE))
+			assert.are.equal("-", layout.periods[2].cells[6].text)
+			assert.are.equal("-", layout.maps[2].cells[6].text)
+			assert.are.equal("-", layout.tiles[2].value)
 		end)
 
 		it("shows a count missing from a summary as blank", function()
-			local summary = { games = 1, wins = 1, losses = 0, winrate = 1 }
-			local data = { total = summary, allTime = summary, byMap = {} }
-			local rows = Summary.Rows(data)
-			assert.are.same({ "Total", "1", "1", "0", "", "", "100%", "", "" }, texts(rows.top[2]))
-		end)
-
-		it("labels the total as filtered when a filter is in use", function()
-			local matches = fixture()
-			local rows = Summary.Rows(Summary.Data(ctx(matches, { matches[1] }), DATE))
-			assert.are.equal("Filtered total", rows.top[2].label)
-			assert.are.equal("1", rows.top[2].cells[1].text)
-			assert.are.equal("5", rows.top[5].cells[1].text)
-		end)
-
-		it("folds the maps that do not fit into one line, like /bgl", function()
-			local matches = {}
-			for i = 1, 6 do
-				matches[i] = match("Map " .. i, "win", TODAY + i, 10)
-			end
-			local data = Summary.Data(ctx(matches), DATE)
-			data.form = nil -- the Form section's room is checked in its own tests
-			-- 6 top rows, a blank row and the map header leave 3 rows: 2 maps and the fold.
-			local rows = Summary.Rows(data, 11)
-			assert.are.equal(4, #rows.maps)
-			assert.are.equal("...and 4 more maps", rows.maps[4].label)
-			assert.is_true(rows.maps[4].fold)
-
-			rows = Summary.Rows(data, 13)
-			assert.are.equal(6, #rows.maps)
-			assert.are.equal("...and 2 more maps", rows.maps[6].label)
-
-			rows = Summary.Rows(data, 14)
-			assert.are.equal(7, #rows.maps)
-			assert.is_nil(rows.maps[7].fold)
+			local data = Summary.Data(ctx(fixture()), DATE)
+			data.allTime.honor = nil
+			local layout = Summary.Layout(data)
+			assert.are.equal("", layout.periods[#layout.periods].cells[7].text)
 		end)
 
 		it("escapes a pipe in a map name", function()
-			local rows = Summary.Rows(Summary.Data(ctx({ match("A|cffB", "win", TODAY, 0) }), DATE))
-			assert.are.equal("A||cffB", rows.maps[2].label)
+			local layout = Summary.Layout(Summary.Data(ctx({ match("A|B", "win", TODAY, 0) }), DATE))
+			assert.are.equal("A||B", layout.maps[2].label)
+		end)
+
+		local function manyMaps(n)
+			local matches = {}
+			for i = 1, n do
+				matches[i] = match(string.format("Map %02d", i), "win", TODAY + i, 10)
+			end
+			return matches
+		end
+
+		it("lists every map without a height", function()
+			local layout = Summary.Layout(Summary.Data(ctx(manyMaps(30)), DATE))
+			assert.are.equal(31, #layout.maps)
+		end)
+
+		it("folds the maps that do not fit under the records into one line, like /bgl", function()
+			local data = Summary.Data(ctx(manyMaps(30)), DATE)
+			local _, height = ns.Window.ContentSize()
+			local layout = Summary.Layout(data, height)
+			local last = layout.maps[#layout.maps]
+			assert.is_true(last.fold)
+			assert.are.same({}, last.cells)
+			local listed = #layout.maps - 2
+			assert.are.equal(string.format("...and %d more maps", 30 - listed), last.label)
+			assert.is_true(listed >= 3)
+
+			-- The map table and the records under it end inside the content frame.
+			local records = #data.form.records
+			assert.is_true(records > 0)
+			local bottom = layout.columnsTop
+				+ ns.Widgets.SECTION_HEIGHT
+				+ #layout.maps * Summary.ROW_HEIGHT
+				+ Summary.GAP
+				+ ns.Widgets.SECTION_HEIGHT
+				+ records * Summary.SMALL_ROW_HEIGHT
+			assert.is_true(bottom <= height)
+		end)
+
+		it("folds one map as a singular and keeps at least one line", function()
+			local data = Summary.Data(ctx(manyMaps(3)), DATE)
+			-- Room for the header and two lines: two maps would fit, three do not.
+			local height = Summary.Layout(data).columnsTop
+				+ ns.Widgets.SECTION_HEIGHT
+				+ 3 * Summary.ROW_HEIGHT
+				+ Summary.GAP
+				+ ns.Widgets.SECTION_HEIGHT
+				+ #data.form.records * Summary.SMALL_ROW_HEIGHT
+			local layout = Summary.Layout(data, height)
+			assert.are.equal(3, #layout.maps)
+			assert.are.equal("...and 2 more maps", layout.maps[3].label)
+			layout = Summary.Layout(data, 10)
+			assert.are.equal(2, #layout.maps)
+			assert.are.equal("...and 3 more maps", layout.maps[2].label)
+		end)
+
+		it("fits the right column in the content frame with every section drawn", function()
+			local c = ctx(fixture())
+			c.turnins = turnins()
+			local data = Summary.Data(c, DATE, nil, nil, NAMES)
+			local _, height = ns.Window.ContentSize()
+			local layout = Summary.Layout(data, height)
+			local bottom = layout.columnsTop
+				+ ns.Widgets.SECTION_HEIGHT -- Form
+				+ Summary.SQUARE
+				+ Summary.GAP
+				+ #data.form.streaks * Summary.SMALL_ROW_HEIGHT
+				+ Summary.GAP
+				+ ns.Widgets.SECTION_HEIGHT -- Mark turn-ins
+				+ (#data.turnins.periods + 1) * Summary.SMALL_ROW_HEIGHT
+			assert.is_true(bottom <= height)
+			-- The two columns do not overlap.
+			local width = ns.Window.ContentSize()
+			local mapsWidth = Summary.MAP_LABEL_WIDTH
+			for _, column in ipairs(Summary.MAP_COLUMN_WIDTHS) do
+				mapsWidth = mapsWidth + column
+			end
+			assert.are.equal(#Summary.MAP_COLUMNS, #Summary.MAP_COLUMN_WIDTHS)
+			assert.is_true(mapsWidth + Summary.GAP <= width - Summary.RIGHT_WIDTH)
+			assert.is_true(Summary.LABEL_WIDTH + #Summary.COLUMNS * Summary.COLUMN_WIDTH <= width)
 		end)
 	end)
 
@@ -464,19 +529,21 @@ describe("Summary", function()
 		it("shows the last-20 winrate and the streaks from Logic/Form.lua", function()
 			local form = Summary.FormData(fixture(), settings(), dateFn)
 			assert.are.equal("Last 20: 40%", form.recent)
-			assert.are.equal(
-				"Current streak: 2 wins    Longest win streak: 2 wins    Longest loss streak: 1 loss",
-				form.streak
-			)
+			assert.are.same({
+				{ "Current streak", "2 wins" },
+				{ "Longest win streak", "2 wins" },
+				{ "Longest loss streak", "1 loss" },
+			}, form.streaks)
 		end)
 
 		it("says none after a draw or an early leave, and - for a streak that never happened", function()
 			local matches = { match("Arathi Basin", "loss", TODAY, 0), match("Arathi Basin", "left", TODAY + 1, 0) }
 			local form = Summary.FormData(matches, settings(), dateFn)
-			assert.are.equal(
-				"Current streak: none    Longest win streak: -    Longest loss streak: 1 loss",
-				form.streak
-			)
+			assert.are.same({
+				{ "Current streak", "none" },
+				{ "Longest win streak", "-" },
+				{ "Longest loss streak", "1 loss" },
+			}, form.streaks)
 		end)
 
 		it("shows - for a winrate that cannot be computed", function()
@@ -521,119 +588,6 @@ describe("Summary", function()
 			local before = helper.copy(matches)
 			Summary.FormData(matches, settings(), dateFn)
 			assert.are.same(before, matches)
-		end)
-	end)
-
-	describe("Form rows", function()
-		before_each(function()
-			start(nil)
-		end)
-
-		local function withRecords(count)
-			local matches = {}
-			for i = 1, count do
-				local m = match("Map " .. i, "win", TODAY + i, 10 + i)
-				m.duration = 600 + i
-				m.score = { honorableKills = i, killingBlows = i }
-				matches[i] = m
-			end
-			return matches
-		end
-
-		it("draws the strip, the streak line, then the records two per row", function()
-			local rows = Summary.Rows(Summary.Data(ctx(withRecords(2)), DATE))
-			local form = rows.form
-			assert.are.equal(6, #form)
-			assert.are.equal("strip", form[1].kind)
-			assert.are.equal("Form", form[1].label)
-			assert.are.equal(2, #form[1].squares)
-			assert.are.equal("Last 20: 100%", form[1].text)
-			assert.is_true(form[2].full)
-			assert.truthy(form[2].label:find("Current streak: 2 wins", 1, true))
-			assert.are.equal("Records", form[3].label)
-			assert.is_true(form[3].header)
-			assert.are.equal(2, #form[4].records)
-			assert.are.equal(2, #form[5].records)
-			assert.are.equal(1, #form[6].records)
-			assert.truthy(form[6].records[1]:find("^Most killing blows: 2"))
-		end)
-
-		it("leaves the Records header out when no record exists", function()
-			local m = match("Warsong Gulch", "left", TODAY, 0)
-			m.honorBefore, m.honorAfter = nil, nil
-			local rows = Summary.Rows(Summary.Data(ctx({ m }), DATE))
-			assert.are.equal(2, #rows.form)
-		end)
-
-		it("folds the maps to make room for the Form section", function()
-			local data = Summary.Data(ctx(withRecords(8)), DATE)
-			-- 6 top rows, a blank, the map header, a blank and 6 Form rows leave 2 map rows:
-			-- one map and the fold.
-			local rows = Summary.Rows(data, 17)
-			assert.are.equal(3, #rows.maps)
-			assert.are.equal("...and 7 more maps", rows.maps[3].label)
-			assert.are.equal(17, Summary.LineCount(rows))
-		end)
-
-		it("fits the tables and the Form section in the content frame under the filter bar", function()
-			local _, height = ns.Window.ContentSize()
-			height = height - ns.Window.FILTER_HEIGHT
-			local maxRows = math.floor(height / Summary.ROW_HEIGHT)
-			for _, count in ipairs({ 1, 4, 5, 12 }) do
-				local rows = Summary.Rows(Summary.Data(ctx(withRecords(count)), DATE), maxRows)
-				assert.is_true(Summary.LineCount(rows) * Summary.ROW_HEIGHT <= height)
-			end
-			-- The four maps of a full history are listed without folding.
-			local rows = Summary.Rows(Summary.Data(ctx(withRecords(4)), DATE), maxRows)
-			assert.are.equal(5, #rows.maps)
-			assert.is_nil(rows.maps[5].fold)
-			-- The strip and the records fit their width: squares and the text after them.
-			local stripEnd = Summary.LABEL_WIDTH + Summary.STRIP * (Summary.SQUARE + Summary.SQUARE_GAP)
-			local width = ns.Window.ContentSize()
-			assert.is_true(stripEnd < Summary.WIDTH and Summary.WIDTH <= width)
-		end)
-	end)
-
-	describe("Rows with turn-ins and the Form section", function()
-		before_each(function()
-			start(nil)
-		end)
-
-		local function withRecords(count)
-			local matches = {}
-			for i = 1, count do
-				local m = match("Map " .. i, "win", TODAY + i, 10 + i)
-				m.duration = 600 + i
-				m.score = { honorableKills = i, killingBlows = i }
-				matches[i] = m
-			end
-			return matches
-		end
-
-		it("folds the maps to make room for the turn-ins and the Form section", function()
-			local c = ctx(withRecords(8))
-			c.turnins = turnins()
-			-- 6 top rows, a blank, the map header, a blank and 2 turn-ins rows, a blank and 6
-			-- Form rows leave 2 map rows of 20: one map and the fold.
-			local rows = Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES), 20)
-			assert.are.equal(3, #rows.maps)
-			assert.are.equal("...and 7 more maps", rows.maps[3].label)
-			assert.are.equal(20, Summary.LineCount(rows))
-		end)
-
-		it("still fits the content frame under the filter bar", function()
-			local _, height = ns.Window.ContentSize()
-			height = height - ns.Window.FILTER_HEIGHT
-			local maxRows = math.floor(height / Summary.ROW_HEIGHT)
-			for _, count in ipairs({ 1, 4, 5, 12 }) do
-				local c = ctx(withRecords(count))
-				c.turnins = turnins()
-				local rows = Summary.Rows(Summary.Data(c, DATE, nil, nil, NAMES), maxRows)
-				assert.are.equal(2, #rows.turnins)
-				assert.is_true(Summary.LineCount(rows) * Summary.ROW_HEIGHT <= height)
-				-- At least one map row, or the fold, stays visible.
-				assert.is_true(#rows.maps >= 2)
-			end
 		end)
 	end)
 
@@ -729,7 +683,8 @@ describe("Summary", function()
 			local text = shown()
 			assert.truthy(text:find("Form", 1, true))
 			assert.truthy(text:find("Last 20: 40%", 1, true))
-			assert.truthy(text:find("Current streak: 2 wins", 1, true))
+			assert.truthy(text:find("Current streak", 1, true))
+			assert.truthy(text:find("2 wins", 1, true))
 			assert.truthy(text:find("Records", 1, true))
 			assert.truthy(text:find("Longest match: 25m 14s - Warsong Gulch", 1, true))
 
@@ -825,25 +780,20 @@ describe("Summary", function()
 			ns.Window.Show()
 			ns.Window.Select("summary")
 			local text = shown()
-			assert.truthy(
-				text:find(
-					"Turn-ins: today 1 (75 honor), this week 1 (75 honor), all time 1 (75 honor, 3 marks)",
-					1,
-					true
-				)
-			)
-			assert.truthy(text:find("Reputation from turn-ins: Synthetic Guard +100", 1, true))
+			assert.truthy(text:find("Mark turn-ins", 1, true))
+			assert.truthy(text:find("1 turn-in, 75 honor, 3 marks", 1, true))
+			assert.truthy(text:find("Reputation: Synthetic Guard +100", 1, true))
 			local hover = areas()
 			local line
 			for _, area in ipairs(hover) do
-				if type(area.tip) == "table" and area.tip.title == "Turn-ins" then
+				if type(area.tip) == "table" and area.tip.title == "Mark turn-ins" then
 					line = area
 				end
 			end
 			assert.is_not_nil(line)
 			line.scripts.OnEnter(line)
 			assert.is_true(tip.shown)
-			assert.are.equal("Turn-ins", tip.lines[1])
+			assert.are.equal("Mark turn-ins", tip.lines[1])
 			assert.truthy(table.concat(tip.lines, "\n"):find("Synthetic Mark=3", 1, true))
 			game.setGlobal("GameTooltip", nil)
 			assert.are.same({}, game.errors)
@@ -853,12 +803,12 @@ describe("Summary", function()
 			start(storeWithTurnIns({}))
 			ns.Window.Show()
 			ns.Window.Select("summary")
-			assert.falsy(shown():find("Turn-ins", 1, true))
+			assert.falsy(shown():find("turn-in", 1, true))
 			local before = #areas()
 			-- A turn-in recorded while the window is open redraws it.
 			ns.db.chars[KEY].turnins[1] = turnin(TODAY + 10, 75, { [730] = 100 })
 			ns.Notify("turninsChanged")
-			assert.truthy(shown():find("Reputation from turn-ins: Faction 730 +100", 1, true))
+			assert.truthy(shown():find("Reputation: Faction 730 +100", 1, true))
 			assert.are.equal(before + 1, #areas())
 			assert.are.same({}, game.errors)
 		end)
@@ -867,9 +817,9 @@ describe("Summary", function()
 			start(storeWithTurnIns({ turnin(TODAY + 10, 75, nil) }, { turnin(TODAY + 20, 50, nil) }))
 			ns.Window.Show()
 			ns.Window.Select("summary")
-			assert.truthy(shown():find("all time 1 (75 honor, 3 marks)", 1, true))
+			assert.truthy(shown():find("1 turn-in, 75 honor, 3 marks", 1, true))
 			ns.Window.SetScope("account")
-			assert.truthy(shown():find("all time 2 (125 honor, 6 marks)", 1, true))
+			assert.truthy(shown():find("2 turn-ins, 125 honor, 6 marks", 1, true))
 			assert.are.same({}, game.errors)
 		end)
 
@@ -880,7 +830,7 @@ describe("Summary", function()
 			local before = #areas()
 			ns.db.chars[KEY].turnins[1] = nil
 			ns.Notify("turninsChanged")
-			assert.falsy(shown():find("Turn-ins", 1, true))
+			assert.falsy(shown():find("turn-in", 1, true))
 			assert.are.equal(before - 1, #areas())
 			assert.are.same({}, game.errors)
 		end)
@@ -894,7 +844,8 @@ describe("Summary", function()
 				return { list[3] }
 			end)
 			local text = shown()
-			assert.truthy(text:find("Filtered total", 1, true))
+			assert.truthy(text:find("filtered", 1, true))
+			assert.truthy(text:find(Summary.PERIOD_TITLE_FILTERED, 1, true))
 			assert.truthy(text:find("Arathi Basin", 1, true))
 			assert.falsy(text:find("Warsong Gulch", 1, true))
 			assert.are.same({}, game.errors)

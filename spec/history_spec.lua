@@ -15,6 +15,8 @@ describe("History", function()
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/History.lua",
 	}
@@ -163,8 +165,8 @@ describe("History", function()
 				width = width + entry.width
 			end
 			assert.are.same({ "date", "character", "map", "result", "duration", "honor", "kb", "hk", "deaths" }, keys)
-			-- The window's content width (600 - 2 * 8) less the scroll bar.
-			assert.is_true(width <= 600 - 16 - History.BAR_WIDTH)
+			-- The window's content width (720 - 2 * 12) less the inset and the scroll bar.
+			assert.is_true(width <= 720 - 24 - History.INSET - History.BAR_WIDTH)
 		end)
 
 		it("formats the character of a row and names it first in the tooltip", function()
@@ -181,7 +183,9 @@ describe("History", function()
 		it("does not sort by the Character column", function()
 			local state = { column = "date", descending = true, offset = 4 }
 			assert.are.same(state, History.NextSort(state, "character"))
-			assert.are.equal("Character", History.HeaderLabel("character", state))
+			assert.is_nil(History.HeaderCaret("character", state))
+			-- Its tooltip does not offer a sort either.
+			assert.are.same({ "Who played it", {} }, { History.HeaderHint("character") })
 		end)
 
 		it("toggles the sort: same column reverses, another starts in its default direction", function()
@@ -199,11 +203,18 @@ describe("History", function()
 			assert.are.same({ column = "date", descending = true, offset = 0 }, History.state)
 		end)
 
-		it("puts an arrow on the active header only", function()
+		it("puts a caret on the active header only, pointing the way it sorts", function()
 			local state = { column = "kb", descending = true }
-			assert.are.equal("KB v", History.HeaderLabel("kb", state))
-			assert.are.equal("KB ^", History.HeaderLabel("kb", { column = "kb", descending = false }))
-			assert.are.equal("Map", History.HeaderLabel("map", state))
+			assert.are.equal("down", History.HeaderCaret("kb", state))
+			assert.are.equal("up", History.HeaderCaret("kb", { column = "kb", descending = false }))
+			assert.is_nil(History.HeaderCaret("map", state))
+			assert.is_nil(History.HeaderCaret("kb", nil))
+		end)
+
+		it("spells out a header in its tooltip and says a click sorts", function()
+			assert.are.same({ "Killing blows", { History.SORT_HINT } }, { History.HeaderHint("kb") })
+			assert.are.same({ "Honorable kills", { History.SORT_HINT } }, { History.HeaderHint("hk") })
+			assert.are.same({ "nope", {} }, { History.HeaderHint("nope") })
 		end)
 
 		it("clamps the scroll offset at both ends", function()
@@ -229,7 +240,7 @@ describe("History", function()
 		end)
 
 		it("fits at most MAX_ROWS rows", function()
-			assert.are.equal(15, History.VisibleRows(1000))
+			assert.are.equal(History.MAX_ROWS, History.VisibleRows(1000))
 			assert.are.equal(5, History.VisibleRows(History.HEADER_HEIGHT + 5 * History.ROW_HEIGHT + 3))
 			assert.are.equal(1, History.VisibleRows(0))
 		end)
@@ -244,6 +255,7 @@ describe("History", function()
 			History = ns.History
 			game.fire("ADDON_LOADED", "BGLedger")
 			game.global("SlashCmdList").BGLEDGER("show")
+			ns.Window.Select("history")
 		end
 
 		-- The pooled rows: the Buttons whose OnEnter shows a match.
@@ -269,11 +281,7 @@ describe("History", function()
 
 		local function headerButton(label)
 			for _, frame in ipairs(game.frames) do
-				if
-					frame.kind == "Button"
-					and frame.label ~= nil
-					and string.find(frame.label.text or "", "^" .. label)
-				then
+				if frame.kind == "Button" and frame.label ~= nil and frame.label.text == label then
 					return frame
 				end
 			end
@@ -335,7 +343,30 @@ describe("History", function()
 			local row = pool()[1]
 			assert.are.equal("12:05", row.cells.duration.text)
 			assert.are.equal("t1725", row.cells.date.text)
-			assert.are.equal("Date v", headerButton("Date").label.text)
+			local date = headerButton("Date")
+			assert.are.equal("Date", date.label.text)
+			assert.is_true(date.caret:IsShown())
+			assert.are.equal("down", date.caret.direction)
+			assert.is_false(headerButton("Map").caret:IsShown())
+		end)
+
+		it("opens every row with a strip in the colour of its result", function()
+			start({ full({ result = "loss", endedAt = 3000 }), full({ result = "win", endedAt = 2000 }) })
+			local rows = pool()
+			local loss, win = { ns.ColorRGBA("loss") }, { ns.ColorRGBA("win") }
+			assert.are.same(loss, rows[1].strip.color)
+			assert.are.same(win, rows[2].strip.color)
+		end)
+
+		it("names a header's column on hover", function()
+			start({ full() })
+			local kb = headerButton("KB")
+			kb.scripts.OnEnter(kb)
+			assert.is_true(tip.shown)
+			assert.are.equal("Killing blows", tip.lines[1])
+			assert.are.equal(History.SORT_HINT, tip.lines[2])
+			kb.scripts.OnLeave(kb)
+			assert.is_false(tip.shown)
 		end)
 
 		it("reuses a fixed pool for 40 matches, newest first, and clamps the scroll", function()
@@ -354,7 +385,7 @@ describe("History", function()
 				History.Scroll(-1)
 			end
 			maps = shownMaps()
-			assert.are.equal("M15", maps[1])
+			assert.are.equal("M" .. History.MAX_ROWS, maps[1])
 			assert.are.equal("M1", maps[#maps])
 			assert.are.equal(frames, #game.frames) -- no frame created while scrolling
 		end)
@@ -364,11 +395,12 @@ describe("History", function()
 			local duration = headerButton("Duration")
 			duration.scripts.OnClick(duration)
 			assert.are.same({ "M3", "M2", "M1" }, shownMaps())
-			assert.are.equal("Duration v", duration.label.text)
-			assert.are.equal("Date", headerButton("Date").label.text)
+			assert.are.equal("down", duration.caret.direction)
+			assert.is_true(duration.caret:IsShown())
+			assert.is_false(headerButton("Date").caret:IsShown())
 			duration.scripts.OnClick(duration)
 			assert.are.same({ "M1", "M2", "M3" }, shownMaps())
-			assert.are.equal("Duration ^", duration.label.text)
+			assert.are.equal("up", duration.caret.direction)
 		end)
 
 		it("shows the rows the window's filter keeps", function()
@@ -415,7 +447,8 @@ describe("History", function()
 			History = ns.History
 			game.fire("ADDON_LOADED", "BGLedger")
 			game.global("SlashCmdList").BGLEDGER("show")
-			-- The column header, not the window's scope button (labelled "Character" too).
+			ns.Window.Select("history")
+			-- The column header.
 			local function characterHeader()
 				for _, frame in ipairs(game.frames) do
 					if
