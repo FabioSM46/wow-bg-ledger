@@ -3,7 +3,8 @@
 # pr-merge — the base guard, and what it does NOT claim.
 #
 # #217 authorized develop merges; the owner later authorized stacked non-main feature-base
-# merges too, while leaving `main` human-only. A deny rule
+# merges too, and then merges into `main` for a release the user asked for. An ordinary
+# merge must still never land on `main`. A deny rule
 # in `.claude/settings.json` cannot express that split: `gh pr merge <n>` names no branch,
 # because the base is a property of the pull request. Removing the merge deny for one
 # target therefore removed it for both, and the DeepSeek review on #218 asked for the
@@ -11,11 +12,13 @@
 #
 # What is pinned here is deliberately narrow:
 #
-#   * a PR based on `main` is refused, and the refusal names the base;
+#   * a PR based on `main` is refused without `--release`, and the refusal names the base;
+#   * with `--release` it merges, keeping the merge commit by default;
+#   * `--release` on any other base is refused, so the flag cannot be passed out of habit;
 #   * a base that cannot be read is refused too — fail closed, the same rule every count
 #     in `cmd_pr_status_json` follows, because an unreadable base is not evidence of
 #     a permitted non-main base;
-#   * in both refusals **no merge is attempted**, which is the only claim the guard
+#   * in every refusal **no merge is attempted**, which is the only claim the guard
 #     actually makes and the one a call log can prove;
 #   * PRs targeting `develop` or a feature branch merge, with `--squash` as the default.
 #
@@ -153,12 +156,47 @@ run_merge() {
 }
 
 echo
-echo "pr-merge — a PR based on main is refused"
+echo "pr-merge — a PR based on main is refused without --release"
 GH_BASE=main run_merge 218
 assert_nonzero "merging into main exits non-zero" "$RC"
 assert_contains "the refusal names the base" "$OUT" "targets 'main'"
-assert_contains "the refusal says who may do it" "$OUT" "human-only"
+assert_contains "the refusal says what it needs" "$OUT" "needs --release"
 assert_not_contains "no merge is attempted" "$LOG" "gh pr merge"
+
+GH_BASE=main run_merge 218 --squash
+assert_nonzero "a method alone does not make it a release" "$RC"
+assert_not_contains "no merge is attempted with a method alone" "$LOG" "gh pr merge"
+
+echo
+echo "pr-merge — a release merges into main, keeping its merge commit"
+GH_BASE=main run_merge 218 --release
+assert_eq "a release merge exits 0" "0" "$RC"
+assert_contains "it reports the base it merged into" "$OUT" "merged into main (merge)"
+assert_contains "the default method of a release is a merge commit" "$LOG" "gh pr merge 218 --merge"
+
+GH_BASE=main run_merge 218 --release --head 0123456789abcdef0123456789abcdef01234567
+assert_eq "a release can bind the observed head" "0" "$RC"
+assert_contains "gh receives the expected head of a release" "$LOG" \
+  "gh pr merge 218 --merge --match-head-commit 0123456789abcdef0123456789abcdef01234567"
+
+GH_BASE=main run_merge 218 --release --squash
+assert_nonzero "a release cannot be squashed" "$RC"
+assert_contains "the refusal names the method" "$OUT" "--squash is not allowed with --release"
+assert_not_contains "no merge is attempted for a squashed release" "$LOG" "gh pr merge"
+
+GH_BASE=main run_merge 218 --release --merge
+assert_eq "an explicit --merge is the same release" "0" "$RC"
+
+echo
+echo "pr-merge — --release is refused on any other base"
+GH_BASE=develop run_merge 218 --release
+assert_nonzero "--release on develop exits non-zero" "$RC"
+assert_contains "the refusal names the base" "$OUT" "targets 'develop', not 'main'"
+assert_not_contains "no merge is attempted" "$LOG" "gh pr merge"
+
+GH_BASE_READ_OK=0 run_merge 218 --release
+assert_nonzero "--release does not excuse an unreadable base" "$RC"
+assert_not_contains "no merge is attempted on an unreadable base" "$LOG" "gh pr merge"
 
 echo
 echo "pr-merge — an unreadable base fails closed"
@@ -231,7 +269,7 @@ assert_contains "and is what gh receives" "$LOG" "gh pr merge 218 --merge"
 
 GH_BASE=develop run_merge 218 --yolo
 assert_nonzero "an unknown method exits non-zero" "$RC"
-assert_contains "and says which methods exist" "$OUT" "expected --head <sha>, --base-head <sha>, --squash, --merge or --rebase"
+assert_contains "and says which methods exist" "$OUT" "expected --release, --head <sha>, --base-head <sha>, --squash, --merge or --rebase"
 assert_not_contains "an unknown method attempts no merge" "$LOG" "gh pr merge"
 
 echo

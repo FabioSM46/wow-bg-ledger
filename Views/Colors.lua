@@ -7,10 +7,17 @@
 --
 --   win, loss, neutral   the result states: green win, red loss, draws and early leaves
 --   text, muted          plain text and secondary text (labels, hints)
+--   accent               what is selected or titled: the active tab's underline, section
+--                        titles, the current choice of a menu, a progress bar
 --   background           the window's background
---   tabActive            the background of the selected tab button
+--   header               the title bar
+--   panel                a tile or block laid on the background
+--   border               the window's edge, the edge of a button or panel, a separator line
+--   button               the background of a button
+--   tabActive            the background of the selected choice of a button group
 --   highlight            a hovered row or button
---   track                the empty part of a bar (the chart toolkit)
+--   stripe               every other row of a long table
+--   track                the empty part of a bar (the chart toolkit, a progress bar)
 local _, ns = ...
 
 ns.Colors = {
@@ -19,9 +26,15 @@ ns.Colors = {
 	neutral = "ffb0b0b0",
 	text = "ffffffff",
 	muted = "ff9d9d9d",
-	background = "e6101010",
-	tabActive = "ff3a3a3a",
+	accent = "ffffd100",
+	background = "f0101010",
+	header = "ff1d1d1d",
+	panel = "ff1a1a1a",
+	border = "ff454545",
+	button = "ff262626",
+	tabActive = "ff4a4a4a",
 	highlight = "33ffffff",
+	stripe = "0affffff",
 	track = "ff2a2a2a",
 }
 

@@ -27,8 +27,8 @@ rebuild the plan from GitHub and continue without duplicating branches or PRs.
 - The merge can go into `develop` or into any other branch that is not `main`. Feature branches
   and their sub-branches are normal topology, not an exceptional cleanup.
 - Every merge goes through `bash scripts/gh-automation.sh pr-merge <pr> --head <observed-sha>
-  --base-head <observed-base-sha>`. The helper refuses `main` and a changed head or base, but
-  it does not decide whether the PR is ready: the fresh check in Step 5 is mandatory.
+  --base-head <observed-base-sha>`, never with `--release`. The helper refuses `main` and a
+  changed head or base, but it does not decide whether the PR is ready: the fresh check in Step 5 is mandatory.
 - `NO_DEEPSEEK_REVIEW` stays human-only. Findings in the body of a DeepSeek review are
   acknowledged only with the `$process-pr` sequence (read, decision, public reply, fresh
   `DEEPSEEK_REVIEW_READ` label).

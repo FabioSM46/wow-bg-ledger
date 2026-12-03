@@ -27,7 +27,8 @@ Quick reference — the pipeline skills:
 - `/scrum-master feature-spec | backlog-refine | iteration-plan` — scrum ceremonies
 
 Rules that override everything else: work only in git worktrees, start from `develop`, never
-push or merge to `main`, never read `.env` files, no WoW API call in the pure logic modules, no
+push to `main` and merge into it only for a release the user asked for (that request covers
+the merge, the tag and the publication: see "Release" in `AGENTS.md`), never read `.env` files, no WoW API call in the pure logic modules, no
 global leaks, every SavedVariables shape change ships a migration that keeps every recorded
 match, no new dependency without an explicit request. A failed privacy check blocks the push
 even when lint and tests are all green.

@@ -18,6 +18,8 @@ describe("TrendsTab", function()
 		"Game/Slash.lua",
 		"Game/Debug.lua",
 		"Views/Colors.lua",
+		"Views/Widgets.lua",
+		"Views/Menu.lua",
 		"Views/Window.lua",
 		"Views/Charts.lua",
 		"Views/Filters.lua",
@@ -320,9 +322,9 @@ describe("TrendsTab", function()
 				matches[#matches + 1] = match(at(2026, 11, 21 + d, 20) - DAY, "win", 1)
 			end
 			local data = TrendsTab.Data(matches, settings(), "30days", NOW, dateOf)
-			assert.are.equal(3, data.more)
+			assert.are.equal(9 - TrendsTab.MAX_ROWS, data.more)
 			assert.are.equal(TrendsTab.MAX_ROWS + 2, #data.rows)
-			assert.are.equal("...and 3 earlier days", data.rows[#data.rows].label)
+			assert.are.equal("...and 2 earlier days", data.rows[#data.rows].label)
 			assert.is_true(data.rows[#data.rows].fold)
 			data = TrendsTab.Data(matches, settings(), "30days", NOW, dateOf, 8)
 			assert.are.equal("...and 1 earlier day", data.rows[#data.rows].label)
@@ -387,11 +389,19 @@ describe("TrendsTab", function()
 			ns.Window.Select("trends")
 		end
 
-		it("registers the trends tab with the period, the note, the table and the winrate chart", function()
+		it("registers the trends tab with the periods, the table and the winrate chart", function()
 			open(fixture())
 			local text = shown()
-			assert.truthy(text:find("Period: Last 30 days", 1, true))
-			assert.truthy(text:find(TrendsTab.NOTE, 1, true))
+			-- Every period is offered at once, the shown one selected.
+			assert.is_true(button("Last 30 days").isActive)
+			assert.is_false(button("Last 7 days").isActive)
+			assert.is_false(button("All time").isActive)
+			assert.is_true(button("Winrate").isActive)
+			assert.truthy(text:find("By day", 1, true))
+			assert.truthy(text:find("Winrate over time", 1, true))
+			-- The filter bar's period is not used here: the bar does not offer it.
+			assert.falsy(text:find("Period:", 1, true))
+			assert.truthy(text:find("Map: All", 1, true))
 			assert.truthy(text:find("11-30", 1, true))
 			assert.truthy(text:find("100.0%", 1, true))
 			assert.truthy(text:find("Winrate per day", 1, true))
@@ -399,16 +409,15 @@ describe("TrendsTab", function()
 			assert.are.same({}, game.errors)
 		end)
 
-		it("cycles the period with left and right clicks", function()
+		it("switches the period with its buttons", function()
 			open(fixture())
-			local period = button("Period: Last 30 days")
-			period.scripts.OnClick(period, "LeftButton")
-			assert.truthy(shown():find("Period: All time", 1, true))
+			button("All time").scripts.OnClick()
+			assert.is_true(button("All time").isActive)
+			assert.is_false(button("Last 30 days").isActive)
 			assert.truthy(shown():find("10-21", 1, true))
-			period.scripts.OnClick(period, "LeftButton")
-			assert.truthy(shown():find("Period: Last 7 days", 1, true))
-			period.scripts.OnClick(period, "RightButton")
-			assert.truthy(shown():find("Period: All time", 1, true))
+			button("Last 7 days").scripts.OnClick()
+			assert.is_true(button("Last 7 days").isActive)
+			assert.falsy(shown():find("10-21", 1, true))
 			assert.are.same({}, game.errors)
 		end)
 
@@ -427,7 +436,6 @@ describe("TrendsTab", function()
 			local text = shown()
 			assert.falsy(text:find(ns.Window.NO_MATCH, 1, true))
 			assert.truthy(text:find("11-29", 1, true))
-			assert.truthy(text:find(TrendsTab.NOTE, 1, true))
 			assert.are.same({}, game.errors)
 		end)
 
@@ -444,14 +452,14 @@ describe("TrendsTab", function()
 			assert.are.same({}, game.errors)
 		end)
 
-		it("says so when the period has no battleground and keeps the period button", function()
+		it("says so when the period has no battleground and keeps the period buttons", function()
 			open({ match(at(2026, 10, 1, 20), "win", 10) })
 			local text = shown()
 			assert.truthy(text:find(TrendsTab.NO_MATCH, 1, true))
-			assert.truthy(text:find("Period: Last 30 days", 1, true))
+			assert.truthy(text:find("Last 30 days", 1, true))
 			assert.falsy(text:find("Winrate per day", 1, true))
-			local period = button("Period: Last 30 days")
-			period.scripts.OnClick(period, "LeftButton")
+			assert.is_false(button("Winrate"):IsVisible())
+			button("All time").scripts.OnClick()
 			text = shown()
 			assert.falsy(text:find(TrendsTab.NO_MATCH, 1, true))
 			assert.truthy(text:find("Week of 09-28", 1, true))
@@ -480,25 +488,33 @@ describe("TrendsTab", function()
 		it("hides the parts of an earlier build when the tab registers again", function()
 			open(fixture())
 			local before = shown()
-			ns.Window.RegisterTab("trends", TrendsTab.Build, TrendsTab.Refresh, { ownMatches = true })
+			ns.Window.RegisterTab(
+				"trends",
+				TrendsTab.Build,
+				TrendsTab.Refresh,
+				{ ownMatches = true, filters = { "map", "result" } }
+			)
 			assert.are.equal(before, shown())
 			assert.are.same({}, game.errors)
 		end)
 
-		it("fits the buttons, the caption, the table and the chart in the content frame", function()
+		it("fits the buttons, the table, the caption and the chart in the content frame", function()
 			start(nil)
 			local _, height = ns.Window.ContentSize()
 			local tab = TrendsTab
 			local used = tab.BUTTON_HEIGHT
 				+ tab.GAP
-				+ tab.LINE_HEIGHT
+				+ ns.Widgets.SECTION_HEIGHT
 				+ (tab.MAX_ROWS + 2) * tab.LINE_HEIGHT
 				+ tab.GAP
+				+ ns.Widgets.SECTION_HEIGHT
+				+ tab.LINE_HEIGHT
 				+ ns.Charts.PLOT_HEIGHT
 			assert.is_true(used <= height)
 			local width = ns.Window.ContentSize()
-			local note = tab.PERIOD_WIDTH + 4 + #tab.VIEWS * (tab.BUTTON_WIDTH + 4) + 4
-			assert.is_true(note + 180 <= width)
+			-- The two button rows share a line, the periods on the left and the charts on the right.
+			assert.is_true(#tab.PERIODS * tab.PERIOD_WIDTH + #tab.VIEWS * tab.BUTTON_WIDTH + tab.GAP <= width)
+			assert.is_true(tab.LABEL_WIDTH + #ns.ChartsTab.COLUMNS * tab.COLUMN_WIDTH <= width)
 		end)
 	end)
 end)

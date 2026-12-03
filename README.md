@@ -8,9 +8,10 @@ played, wins, losses, draws and early leaves, honor, marks, and statistics and c
 
 ## Status
 
-Version 0.5.1: every battleground is recorded automatically (result, honor, marks, reputation,
-your scoreboard line) and shown in `/bgl` and in a window with history, summary, charts,
-trends and goals, per character or for the whole account; mark turn-ins are recorded too, and
+Version 0.6.0: every battleground is recorded automatically (result, honor, marks, reputation,
+your scoreboard line) and shown in `/bgl` and in a window with an overview, the match
+history, per-map charts, trends and goals, per character or for the whole account; mark
+turn-ins are recorded too, and
 the history can be exported as CSV or JSON. See [ROADMAP.md](ROADMAP.md) for what each version
 covers.
 
@@ -78,7 +79,8 @@ agents and the pipeline details are in [AGENTS.md](AGENTS.md).
 
 A `v<version>` tag on a `main` commit starts `.github/workflows/release.yml`, which builds
 `BGLedger-<version>.zip` and attaches it to a draft GitHub release. The tag must match the
-`## Version:` line of `BGLedger.toc`. The release is published by hand after checking it.
+`## Version:` line of `BGLedger.toc`. The draft is published after checking it; the whole
+procedure is in `AGENTS.md`, "Release".
 
 ## Documentation
 
