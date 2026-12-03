@@ -79,7 +79,8 @@ agents and the pipeline details are in [AGENTS.md](AGENTS.md).
 
 A `v<version>` tag on a `main` commit starts `.github/workflows/release.yml`, which builds
 `BGLedger-<version>.zip` and attaches it to a draft GitHub release. The tag must match the
-`## Version:` line of `BGLedger.toc`. The release is published by hand after checking it.
+`## Version:` line of `BGLedger.toc`. The draft is published after checking it; the whole
+procedure is in `AGENTS.md`, "Release".
 
 ## Documentation
 

@@ -500,11 +500,12 @@ constraints.
   timeout and leave the loop: do not treat it as "no findings".
 - **GraphQL limits**: a wait is at most 190 requests (5700s ÷ 30s) of about 3–5 points each,
   under 950 points. GitHub grants 5000 per hour. Avoid forced loops in parallel on several PRs.
-- NEVER push directly to `main` and never merge a PR into `main`: those are human-only. Merging
+- NEVER push directly to `main` and never merge a PR into `main` from this skill: `main`
+  changes only through a release the user asked for (`AGENTS.md`, "Release"). Merging
   into bases other than `main` is authorised through
   **`bash scripts/gh-automation.sh pr-merge <pr> --head <observed-sha> --base-head
-  <observed-base-sha>`**: it refuses a `main` base, fails closed on an unreadable base and
-  refuses a head or base that moved after the read. Read the PR body before the merge: a stated
+  <observed-base-sha>`**: it refuses a `main` base (never pass `--release` here), fails closed
+  on an unreadable base and refuses a head or base that moved after the read. Read the PR body before the merge: a stated
   ordering relative to another PR binds whoever merges, and the frozen rule does not see it.
 - Never force-push or rebase without explicit instruction from the user. Conflicts are resolved
   with a merge of the base into the PR's head, preserving history.
