@@ -19,9 +19,11 @@
 -- and after the end, and the match records the gain (issue #78).
 --
 -- Values not yet verified in the WoW Forever client (issue #3, /bgl debug) follow the
--- provisional rules: a draw is any winner other than 0/1 (Logic/Result.lua), the instance
--- ID is optional, and the own scoreboard row is looked up through every reader the client
--- has (FindOwnScore). The honor currency ID is 1792, verified in game; the other IDs of
+-- provisional rules: a draw is any winner other than 0/1 (Logic/Result.lua), or an end
+-- with no winner at all: the instance counting down to close
+-- (GetBattlefieldInstanceExpiration above 0) while GetBattlefieldWinner is nil (issue
+-- #103); the instance ID is optional, and the own scoreboard row is looked up through
+-- every reader the client has (FindOwnScore). The honor currency ID is 1792, verified in game; the other IDs of
 -- Debug.HONOR_CURRENCY_IDS stay as fallbacks.
 local _, ns = ...
 
@@ -153,6 +155,21 @@ end
 
 local function winner()
 	return number(safe(GetBattlefieldWinner))
+end
+
+-- The milliseconds until a finished battleground closes, or nil while the match runs (the
+-- game reports 0) and on a client without GetBattlefieldInstanceExpiration.
+local function expiration()
+	local ms = number(safe(GetBattlefieldInstanceExpiration))
+	if ms ~= nil and ms > 0 then
+		return ms
+	end
+	return nil
+end
+
+-- The battleground is over: the game reports a winner, or it is closing without one.
+local function over()
+	return winner() ~= nil or expiration() ~= nil
 end
 
 -- The honor source that answered first this session: { id = <currency ID> } or
@@ -503,9 +520,14 @@ local function scheduleHonorSettle()
 end
 
 -- The open match whose end is being watched (its score was requested, its fallback timer
--- scheduled), and the last winner seen for it. Session state lives in the store; this is
--- only what the tracker already asked the game for.
-local watched, watchedWinner
+-- scheduled), whether its end was seen, and the last winner seen for it (nil for an end
+-- without a winner). Session state lives in the store; this is only what the tracker
+-- already asked the game for.
+local watched, watchedEnded, watchedWinner
+
+local function unwatch()
+	watched, watchedEnded, watchedWinner = nil, false, nil
+end
 
 -- Entering (or being inside) a battleground: opens or continues the match. Called by
 -- update() while the battleground has no winner, and by finish() to fill the faction of
@@ -546,7 +568,7 @@ local function enter(store)
 		faction = faction,
 		now = now(),
 		honor = Tracker.ReadHonor(),
-		ended = winner() ~= nil,
+		ended = over(),
 		reputation = reputationValues(map, faction),
 	})
 	if previous ~= nil then
@@ -557,9 +579,12 @@ local function enter(store)
 	end
 end
 
--- Records the end of the open match when the game reports a winner. Without the own
--- scoreboard row it asks for the scoreboard and waits for it (the next
--- UPDATE_BATTLEFIELD_SCORE), up to SCORE_WAIT seconds; force records it without.
+-- Records the end of the open match when the game reports a winner, or the end without
+-- one (over()). Without the own scoreboard row it asks for the scoreboard and waits for it
+-- (the next UPDATE_BATTLEFIELD_SCORE), up to SCORE_WAIT seconds; force records it without.
+-- An end without a winner is only recorded when forced (the SCORE_WAIT timer or leaving):
+-- the winner may still arrive a moment after the close countdown starts, and the forced
+-- call reads it again first.
 -- elsewhere (forced only) means the player is already in another battleground: its
 -- scoreboard and run time are not this match's, so neither is read.
 local function finish(store, force, elsewhere)
@@ -568,11 +593,12 @@ local function finish(store, force, elsewhere)
 		return
 	end
 	local winnerRaw = winner()
-	if winnerRaw == nil and watched == open then
-		-- Only when forced outside the instance: the game no longer reports the winner.
-		winnerRaw = force and watchedWinner or nil
+	local ended = winnerRaw ~= nil or expiration() ~= nil
+	if not ended and force and watched == open and watchedEnded then
+		-- Only when forced outside the instance: the game no longer reports the end.
+		winnerRaw, ended = watchedWinner, true
 	end
-	if winnerRaw == nil then
+	if not ended then
 		return
 	end
 
@@ -581,8 +607,8 @@ local function finish(store, force, elsewhere)
 		score = ownScore()
 	end
 	if watched ~= open then
-		watched, watchedWinner = open, winnerRaw
-		if score == nil and not force then
+		watched, watchedEnded, watchedWinner = open, true, winnerRaw
+		if (score == nil or winnerRaw == nil) and not force then
 			safe(RequestBattlefieldScoreData)
 			after(Tracker.SCORE_WAIT, function()
 				local current = charStore()
@@ -594,7 +620,7 @@ local function finish(store, force, elsewhere)
 		end
 	end
 	watchedWinner = winnerRaw
-	if score == nil and not force then
+	if (score == nil or winnerRaw == nil) and not force then
 		return
 	end
 
@@ -604,6 +630,7 @@ local function finish(store, force, elsewhere)
 	end
 	local outcome, match = Session.OnMatchEnd(store, {
 		winnerRaw = winnerRaw,
+		ended = true,
 		now = now(),
 		runTime = not elsewhere and runTime() or nil,
 		honor = Tracker.ReadHonor(),
@@ -616,7 +643,7 @@ local function finish(store, force, elsewhere)
 		return
 	end
 	changed(outcome, match)
-	watched, watchedWinner = nil, nil
+	unwatch()
 	scheduleHonorSettle()
 end
 
@@ -630,15 +657,15 @@ local function leave(store)
 	if activeSlot() then
 		return
 	end
-	-- A winner seen before the player ported out still records the real result.
-	if watched == store.open and watchedWinner ~= nil then
+	-- An end seen before the player ported out still records the real result.
+	if watched == store.open and watchedEnded then
 		finish(store, true)
 		if store.open == nil then
 			return
 		end
 	end
 	local outcome, match = Session.OnQueueSlotGone(store, { now = now() })
-	watched, watchedWinner = nil, nil
+	unwatch()
 	if outcome ~= nil then
 		changed(outcome, match)
 		settleHonor(store)
@@ -654,11 +681,11 @@ local function update()
 		return
 	end
 	if inBattleground() then
-		if winner() == nil then
-			-- The open match already had a winner and this battleground has none: it is a
-			-- new match on the same map (no instance ID tells them apart). The finished one
-			-- is recorded with its real result first, so the new one is never merged into it.
-			if watched ~= nil and watched == store.open and watchedWinner ~= nil then
+		if not over() then
+			-- The open match already ended and this battleground has not: it is a new match
+			-- on the same map (no instance ID tells them apart). The finished one is
+			-- recorded with its real result first, so the new one is never merged into it.
+			if watched ~= nil and watched == store.open and watchedEnded then
 				finish(store, true, true)
 			end
 			enter(store)

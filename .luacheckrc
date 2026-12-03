@@ -31,6 +31,7 @@ read_globals = {
   "CreateFrame",
   "DEFAULT_CHAT_FRAME",
   "GameTooltip",
+  "GetBattlefieldInstanceExpiration",
   "GetBattlefieldInstanceRunTime",
   "GetContainerItemLink",
   "GetContainerNumSlots",

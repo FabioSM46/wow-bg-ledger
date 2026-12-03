@@ -21,13 +21,19 @@ Result.DEFAULT_MARKS = { win = 3, draw = 1, loss = 1, left = 0 }
 local WINNER_FACTION = { [0] = "Horde", [1] = "Alliance" }
 
 -- Classifies a match. Returns "win", "loss", "draw" or "left", or nil when the match
--- cannot be classified (no winner and no early leave, or an unknown faction): the caller
--- must not record it.
-function Result.Classify(winnerRaw, playerFaction, leftEarly)
+-- cannot be classified (no winner, no early leave and no end, or an unknown faction): the
+-- caller must not record it.
+-- ended == true says the match ended (the instance is closing) although the game reported
+-- no winner: that is a draw, whatever the faction (issue #103). A reported winner always
+-- takes precedence over it, and an early leave over both.
+function Result.Classify(winnerRaw, playerFaction, leftEarly, ended)
 	if leftEarly == true then
 		return "left"
 	end
 	if winnerRaw == nil then
+		if ended == true then
+			return "draw"
+		end
 		return nil
 	end
 	if playerFaction ~= "Horde" and playerFaction ~= "Alliance" then

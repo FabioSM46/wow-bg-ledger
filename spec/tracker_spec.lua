@@ -20,6 +20,7 @@ describe("match tracker", function()
 		"C_PvP",
 		"C_Reputation",
 		"C_Timer",
+		"GetBattlefieldInstanceExpiration",
 		"GetBattlefieldInstanceRunTime",
 		"GetBattlefieldScore",
 		"GetBattlefieldStatus",
@@ -73,6 +74,9 @@ describe("match tracker", function()
 		end)
 		game.setGlobal("GetBattlefieldInstanceRunTime", function()
 			return bg.runTimeMs
+		end)
+		game.setGlobal("GetBattlefieldInstanceExpiration", function()
+			return bg.expirationMs
 		end)
 		game.setGlobal("RequestBattlefieldScoreData", function()
 			bg.scoreRequests = bg.scoreRequests + 1
@@ -128,6 +132,7 @@ describe("match tracker", function()
 
 	local function portOut()
 		bg.status, bg.instance, bg.winner, bg.runTimeMs, bg.scores = nil, nil, nil, 0, {}
+		bg.expirationMs = 0
 		game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
 		game.fire("PLAYER_ENTERING_WORLD")
 	end
@@ -143,6 +148,7 @@ describe("match tracker", function()
 			map = "Warsong Gulch",
 			instanceId = 7,
 			runTimeMs = 0,
+			expirationMs = 0,
 			scores = {},
 			scoreRequests = 0,
 			honorId = 1901,
@@ -615,6 +621,94 @@ describe("match tracker", function()
 			portOut()
 			assert.is_nil(char().open)
 			assert.are.equal(1, #char().matches)
+		end)
+	end)
+
+	describe("an end without a winner (issue #103)", function()
+		-- The instance counts down to close while GetBattlefieldWinner stays nil.
+		local function endWithoutWinner()
+			bg.now, bg.expirationMs, bg.runTimeMs = 1900, 120000, 880000
+			bg.scores = { { "Tester", 1, 5, 2 } }
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+		end
+
+		it("waits SCORE_WAIT seconds, then records a draw with winnerRaw nil", function()
+			enterBattleground()
+			endWithoutWinner()
+			assert.is_not_nil(char().open)
+			assert.are.equal(0, #char().matches)
+			runTimers()
+			assert.are.equal(1, #char().matches)
+			local match = char().matches[1]
+			assert.are.equal("draw", match.result)
+			assert.is_nil(match.winnerRaw)
+			assert.are.equal(880, match.duration)
+			assert.are.same({ killingBlows = 1, honorableKills = 5, deaths = 2 }, match.score)
+			assert.is_nil(char().open)
+
+			portOut()
+			assert.are.equal(1, #char().matches)
+			assert.are.equal("draw", char().matches[1].result)
+		end)
+
+		it("takes a winner that arrives before the timer instead of a draw", function()
+			enterBattleground()
+			endWithoutWinner()
+			bg.winner = 0
+			runTimers()
+			assert.are.equal(1, #char().matches)
+			assert.are.equal("win", char().matches[1].result)
+			assert.are.equal(0, char().matches[1].winnerRaw)
+		end)
+
+		it("records a draw, not left, when the player ports out before the timer", function()
+			enterBattleground()
+			endWithoutWinner()
+			bg.now = 1950
+			portOut()
+			assert.is_nil(char().open)
+			assert.are.equal(1, #char().matches)
+			assert.are.equal("draw", char().matches[1].result)
+			runTimers()
+			assert.are.equal(1, #char().matches)
+		end)
+
+		it("records the draw first when a new match opens on the same map", function()
+			enterBattleground()
+			endWithoutWinner()
+			bg.now, bg.expirationMs = 2100, 0
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+			assert.are.equal(1, #char().matches)
+			assert.are.equal("draw", char().matches[1].result)
+			assert.are.equal(2100, char().open.startedAt)
+		end)
+
+		it("opens no match in a battleground that is already closing", function()
+			bg.expirationMs = 60000
+			enterBattleground()
+			assert.is_nil(char().open)
+			runTimers()
+			assert.are.equal(0, #char().matches)
+		end)
+
+		it("still records left when the player ports out while the match runs", function()
+			enterBattleground()
+			bg.now = 1300
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+			portOut()
+			assert.are.equal("left", char().matches[1].result)
+		end)
+
+		it("behaves as before on a client without GetBattlefieldInstanceExpiration", function()
+			game.setGlobal("GetBattlefieldInstanceExpiration", nil)
+			enterBattleground()
+			endWithoutWinner()
+			runTimers()
+			assert.is_not_nil(char().open)
+			assert.are.equal(0, #char().matches)
+			portOut()
+			assert.are.equal("left", char().matches[1].result)
 		end)
 	end)
 

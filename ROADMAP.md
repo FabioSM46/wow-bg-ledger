@@ -49,7 +49,13 @@ To be verified in game with a debug mode (`/bgl debug`) that logs the raw events
 
 - Match start: `UPDATE_BATTLEFIELD_STATUS` with status `active`, plus `PLAYER_ENTERING_WORLD` in a battleground instance
 - Match end: `GetBattlefieldWinner()` stops returning `nil` (expected `0` = Horde, `1` = Alliance; check what a draw returns), usually together with the final scoreboard (`UPDATE_BATTLEFIELD_SCORE`)
-- Left early: we leave the instance while the match is active and no winner was set
+- Match end without a winner: if a draw leaves `GetBattlefieldWinner()` at `nil`, the end is
+  read from the instance close countdown, `GetBattlefieldInstanceExpiration()` above `0`
+  (guarded; unverified on WoW Forever, `/bgl debug` prints it as `expiration=`). Such a match
+  is recorded as a draw with `winnerRaw` nil, after `SCORE_WAIT` seconds so that a winner
+  arriving a moment later still wins (issue #103)
+- Left early: we leave the instance while the match is active and no end (winner or close
+  countdown) was seen
 - Same match after a rejoin: compare the map and, if the client ever exposes one, the battleground instance ID from `GetBattlefieldStatus` with the open entry (on WoW Forever the third return is `0`, see "Verified in game"); an open entry is closed as "left early" only when the queue slot no longer shows that match as active (not on a simple disconnect)
 - Duration: `GetBattlefieldInstanceRunTime()` if available, otherwise our own timer
 
