@@ -146,7 +146,17 @@ WoW has no built-in chart widget, so the addon draws its own:
 - [x] Reputation earned per match with the battleground's faction
 - [x] Goals tab: honor and reputation targets, progress and projections (`/bgl goal`)
 - [x] Mark turn-ins recorded with the marks spent and the honor and reputation the game gave,
-  shown in the Summary tab and in `/bgl`
+  shown in the Summary tab (Overview since v0.6) and in `/bgl`
+
+## v0.6 — Window rework
+
+- [x] Dropdown lists for the filters, the honor target and the reputation faction; rows of
+  joined buttons for the scope, the chart, the Trends period and the export format (D15)
+- [x] Tabs in reading order: Overview (first and default), History, Maps, Trends, Goals
+- [x] The filter bar shows only the filters the selected tab follows and counts the matches shown
+- [x] Overview opens with tiles of the main numbers
+- [ ] Checked in the game client (the layout was verified against a rendering of the frame
+  tree outside the game)
 
 ## Open questions
 

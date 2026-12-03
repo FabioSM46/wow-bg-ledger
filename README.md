@@ -8,7 +8,7 @@ played, wins, losses, draws and early leaves, honor, marks, and statistics and c
 
 ## Status
 
-Version 0.5.1: every battleground is recorded automatically (result, honor, marks, reputation,
+Version 0.6.0: every battleground is recorded automatically (result, honor, marks, reputation,
 your scoreboard line) and shown in `/bgl` and in a window with an overview, the match
 history, per-map charts, trends and goals, per character or for the whole account; mark
 turn-ins are recorded too, and
