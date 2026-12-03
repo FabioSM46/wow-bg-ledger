@@ -1439,7 +1439,12 @@ cmd_pr_merge() {
     if [ "$release" -ne 1 ]; then
       die "PR #${pr} targets '${base}'. Merging into '${MERGE_FORBIDDEN_BASE}' is a release: it needs --release, when the user asked for a release — refusing."
     fi
-    [ -n "$method" ] || method="--merge"
+    # A release is always a merge commit: it is the commit the tag names, and a squash or a
+    # rebase would leave `main` with commits `develop` does not have.
+    case "$method" in
+      ""|--merge) method="--merge" ;;
+      *) die "PR #${pr} targets '${base}': a release keeps its merge commit, ${method} is not allowed with --release — refusing." ;;
+    esac
   else
     if [ "$release" -eq 1 ]; then
       die "PR #${pr} targets '${base}', not '${MERGE_FORBIDDEN_BASE}': --release is only for a release merge — refusing."

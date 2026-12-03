@@ -521,8 +521,9 @@ addon managers expect when they install from a GitHub release.
    PR into `develop`, and merges it;
 2. opens the release PR from `develop` into `main` (`Release <version>`), where every CI job
    runs, and waits for a green `ci-gate`;
-3. merges it with `bash scripts/gh-automation.sh pr-merge <pr> --release --head <observed-sha>`,
-   which keeps the merge commit;
+3. merges it with `bash scripts/gh-automation.sh pr-merge <pr> --release --head <observed-sha>
+   --base-head <observed-main-sha>`, which always keeps the merge commit (a squash or a rebase
+   is refused) and refuses a head or a `main` that moved after the checks were read;
 4. tags that merge commit `v<version>` and pushes the tag, which starts `release.yml`;
 5. reads the draft (the zip is there and holds one `BGLedger/` folder), writes its notes from
    the changes since the previous tag, and publishes it.

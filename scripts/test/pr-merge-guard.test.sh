@@ -179,6 +179,14 @@ assert_eq "a release can bind the observed head" "0" "$RC"
 assert_contains "gh receives the expected head of a release" "$LOG" \
   "gh pr merge 218 --merge --match-head-commit 0123456789abcdef0123456789abcdef01234567"
 
+GH_BASE=main run_merge 218 --release --squash
+assert_nonzero "a release cannot be squashed" "$RC"
+assert_contains "the refusal names the method" "$OUT" "--squash is not allowed with --release"
+assert_not_contains "no merge is attempted for a squashed release" "$LOG" "gh pr merge"
+
+GH_BASE=main run_merge 218 --release --merge
+assert_eq "an explicit --merge is the same release" "0" "$RC"
+
 echo
 echo "pr-merge — --release is refused on any other base"
 GH_BASE=develop run_merge 218 --release
