@@ -84,10 +84,10 @@ function Debug.IsOn()
 	return db ~= nil and type(db.settings) == "table" and db.settings.debug == true
 end
 
--- What the dump prints for a secret value: inside a battleground the client hands addons
--- other players' scoreboard names as secret strings, which can be passed around but not
--- measured, cut or searched (verified in game: #value raised "attempt to get length of
--- local 'value' (a secret string value ...)" and stopped the dump).
+-- What the dump prints for a secret value: while a battleground is in progress the client
+-- hands addons the scoreboard GUIDs and score columns as secret values, which can be passed
+-- around but not measured, cut or searched (verified in game: #value raised "attempt to get
+-- length of local 'value' (a secret string value ...)" and stopped the dump).
 Debug.SECRET = "<secret>"
 
 -- Whether the client marks value as secret (issecretvalue, guarded: older clients lack it).
