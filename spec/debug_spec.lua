@@ -9,6 +9,7 @@ describe("/bgl debug", function()
 		"Logic/Stats.lua",
 		"Logic/Scoreboard.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",
@@ -20,6 +21,7 @@ describe("/bgl debug", function()
 		"C_Container",
 		"C_CurrencyInfo",
 		"C_Item",
+		"C_MajorFactions",
 		"C_PvP",
 		"C_Reputation",
 		"GetContainerItemLink",
@@ -253,6 +255,38 @@ describe("/bgl debug", function()
 			assert.truthy(chatContains("GetPVPLifetimeStats n/a"))
 			assert.truthy(chatContains("CreateLine: n/a"))
 			assert.is_false(game.global("BGLedgerDB").settings.debug)
+		end)
+
+		it("prints the raw rank progress and the reading the tracker records", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.setGlobal("C_MajorFactions", {
+				GetMajorFactionProgressionInfo = function(id)
+					assert.are.equal(2800, id)
+					return {
+						renownLevel = 6,
+						renownReputationEarned = 1410,
+						renownLevelThreshold = 1650,
+						maxLevel = 14,
+						currentWeekProgressiveMaxLevel = 11,
+					}
+				end,
+				GetTotalReputationForRenownLevel = function(_, level)
+					return ({ [6] = 6750, [11] = 16600 })[level]
+				end,
+			})
+			bgl("debug dump")
+			assert.truthy(chatContains("rank: C_MajorFactions.GetMajorFactionProgressionInfo(2800) ({"))
+			assert.truthy(chatContains("renownReputationEarned=1410"))
+			assert.truthy(
+				chatContains("rank: level=6 earned=1410 threshold=1650 total=8160 weekMax=11 weekCapTotal=16600 max=14")
+			)
+		end)
+
+		it("says when the client reports no rank", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			bgl("debug dump")
+			assert.truthy(chatContains("rank: C_MajorFactions.GetMajorFactionProgressionInfo(2800) n/a"))
+			assert.truthy(chatContains("rank: no reading (GetTotalReputationForRenownLevel n/a)"))
 		end)
 
 		it("prints the own scoreboard row, the honor values and CreateLine", function()

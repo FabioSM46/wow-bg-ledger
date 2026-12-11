@@ -14,7 +14,7 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 7
+Schema.VERSION = 8
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
 -- Adding or reordering tabs needs no migration: a saved tab keeps its key, and one that is
@@ -54,9 +54,9 @@ end
 
 -- One account-wide store, matches kept per character (D9).
 --
--- v7:
+-- v8:
 --   {
---     schemaVersion = 7,
+--     schemaVersion = 8,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
@@ -77,6 +77,10 @@ end
 -- turn-ins, oldest first, each the record Logic/TurnIns.lua builds:
 --   { at, questId, marks = { [itemId] = n }, honor, reputation = { [factionId] = n } }
 --
+-- A match record since v8 may also carry rankBefore and rankAfter, the Season PvP rank on
+-- entering and after the end (Logic/Rank.lua, issue #113).
+--
+-- v7: the same as v8; its match records have no rankBefore and no rankAfter.
 -- v6: the same as v7 without turnins.
 -- v5: the same as v6 without settings.goals.
 -- v4: the same as v5; its match records have no reputationBefore and no reputation.
@@ -177,6 +181,11 @@ Schema.migrations = {
 			end
 		end
 	end,
+	-- 7 -> 8: match records may carry rankBefore and rankAfter from now on (issue #113).
+	-- No rank is invented for the past: every match, open match, turn-in and setting stays
+	-- exactly as it was; only the version moves, so a build older than this one reports the
+	-- store as newer and leaves it untouched.
+	[8] = function() end,
 }
 
 -- Brings a saved store up to Schema.VERSION.

@@ -16,6 +16,7 @@ describe("GoalsTab", function()
 		"Logic/ChartData.lua",
 		"Logic/Scoreboard.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/MinimapPosition.lua",
 		"Logic/Schema.lua",

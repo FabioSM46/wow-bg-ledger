@@ -23,8 +23,8 @@
 -- untrusted input: a field of the wrong type is read as missing, and a missing value is
 -- stored as nil, never as 0.
 --
--- The match record (schema v5; v1 and v2 had no score.honorGained, v1 to v4 no
--- reputationBefore and no reputation):
+-- The match record (schema v8; v1 and v2 had no score.honorGained, v1 to v4 no
+-- reputationBefore and no reputation, v1 to v7 no rankBefore and no rankAfter):
 --   {
 --     map, instanceId, faction,
 --     startedAt, endedAt, duration,            -- seconds
@@ -33,10 +33,14 @@
 --     score = { killingBlows, honorableKills, deaths, honorGained },
 --     reputationBefore = { [factionId] = <value on entering> },
 --     reputation = { [factionId] = <value after the end - value on entering> },
+--     rankBefore = { level, earned, total },                          -- Logic/Rank.lua
+--     rankAfter = { level, earned, total, weekMaxLevel, weekCapTotal },
 --   }
 -- reputationBefore holds the battleground's faction (Logic/Reputation.lua) when the game
 -- reported its value on entering; reputation holds the gain once a value after the end was
--- read. Either is absent, never 0, when its readings are missing.
+-- read. Either is absent, never 0, when its readings are missing. rankBefore and rankAfter
+-- are the Season PvP rank on entering and after the end (issue #113), each absent when the
+-- game reported no rank.
 local _, ns = ...
 
 local Session = {}
@@ -44,6 +48,7 @@ ns.Session = Session
 
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Session.lua")
 local Reputation = assert(ns.Reputation, "Logic/Reputation.lua must be loaded before Logic/Session.lua")
+local Rank = assert(ns.Rank, "Logic/Rank.lua must be loaded before Logic/Session.lua")
 
 local function number(value)
 	-- value == value rejects NaN.
@@ -151,9 +156,10 @@ local function closeAsLeft(store, match, now)
 end
 
 -- Entering a battleground instance.
---   snap = { map, instanceId, faction, now, honor, ended, reputation }
+--   snap = { map, instanceId, faction, now, honor, ended, reputation, rank }
 -- reputation is { [factionId] = value }, the battleground's reputation on entering; it is
 -- stored as reputationBefore of a new match only (a rejoin keeps the first reading).
+-- rank is a Rank.Reading, stored as rankBefore of a new match only, like reputation.
 -- ended is true when the game already reports a winner for this battleground; any other
 -- value is read as a battleground still in play.
 -- Returns:
@@ -209,13 +215,15 @@ function Session.OnEnterBattleground(store, snap)
 		startedAt = now,
 		honorBefore = number(snap.honor),
 		reputationBefore = copyReadings(snap.reputation),
+		rankBefore = Rank.Before(snap.rank),
 	}
 	store.open = match
 	return "opened", match, previous
 end
 
 -- The game reported a winner.
---   snap = { winnerRaw, now, runTime, honor, score, reputation }
+--   snap = { winnerRaw, now, runTime, honor, score, reputation, rank }
+-- rank is a Rank.Reading after the end, stored as rankAfter.
 -- reputation is { [factionId] = value } read after the end: the gain is recorded for each
 -- faction the match has a reading on entering for.
 -- winnerRaw is the number the game reports; any other value is read as no winner.
@@ -250,6 +258,7 @@ function Session.OnMatchEnd(store, snap)
 	open.honorAfter = number(snap.honor)
 	open.score = copyScore(snap.score)
 	applyReputation(open, snap.reputation)
+	open.rankAfter = Rank.After(snap.rank)
 	close(store, open)
 	return "closed", open
 end
@@ -317,5 +326,34 @@ function Session.UpdateLastReputation(store, readings, now, window)
 	if not applyReputation(last, readings) then
 		return nil
 	end
+	return "updated", last
+end
+
+-- The rank, like the honor, can arrive after the end of the match. reading (a Rank.Reading)
+-- replaces rankAfter of the last recorded match when now is within window seconds of its
+-- endedAt. A match closed as left has no rankAfter and gets one here too: the points of a
+-- match left early are still the match's.
+-- Returns "updated", match, or nil when it changed nothing.
+function Session.UpdateLastRank(store, reading, now, window)
+	if not validStore(store) then
+		return nil
+	end
+	local after = Rank.After(reading)
+	now, window = number(now), number(window)
+	if after == nil or now == nil or window == nil then
+		return nil
+	end
+	local last = store.matches[#store.matches]
+	if type(last) ~= "table" then
+		return nil
+	end
+	local endedAt = number(last.endedAt)
+	if endedAt == nil or now < endedAt or now - endedAt > window then
+		return nil
+	end
+	if Rank.Same(last.rankAfter, after) then
+		return nil
+	end
+	last.rankAfter = after
 	return "updated", last
 end

@@ -9,6 +9,7 @@ describe("Goals", function()
 		"Logic/Stats.lua",
 		"Logic/Scoreboard.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",
@@ -242,7 +243,7 @@ describe("Goals", function()
 				)
 			)
 			local saved = game.global("BGLedgerDB")
-			assert.are.equal(7, saved.schemaVersion)
+			assert.are.equal(8, saved.schemaVersion)
 			-- The v7 step adds an empty turnins array to each character; the matches are kept.
 			local expected = v5Store().chars
 			for _, char in pairs(expected) do

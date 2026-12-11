@@ -8,6 +8,7 @@ describe("Charts", function()
 		"Logic/Stats.lua",
 		"Logic/ChartData.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",

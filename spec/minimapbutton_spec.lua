@@ -8,6 +8,7 @@ describe("MinimapButton", function()
 		"Logic/Stats.lua",
 		"Logic/TurnInStats.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/MinimapPosition.lua",
 		"Logic/Schema.lua",

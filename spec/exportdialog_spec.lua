@@ -8,6 +8,7 @@ describe("ExportDialog", function()
 		"Logic/Stats.lua",
 		"Logic/TurnInStats.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",
