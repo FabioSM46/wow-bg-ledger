@@ -350,6 +350,10 @@ end
 -- recognised by its plain name, but its score columns are all dropped, so it holds no score
 -- line (Scoreboard.Score needs three numbers) and FindOwnScore returns nil; the score line
 -- is read at the end of the match, when the values are readable again.
+-- When issecretvalue itself raises, the value is dropped too (fail closed, unlike the debug
+-- dump, which formats every value under pcall anyway): a secret value let through would
+-- raise in Logic/Scoreboard.lua inside the end-of-match handler and lose the whole match,
+-- while a dropped value costs at most the scoreboard line.
 local function plain(value)
 	if type(issecretvalue) == "function" then
 		local ok, secret = pcall(issecretvalue, value)

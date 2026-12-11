@@ -411,6 +411,30 @@ describe("match tracker", function()
 			assert.are.same({ "GetBattlefieldScore", "name", 2 }, { source, method, index })
 		end)
 
+		it("finds no score line, without raising, while the own columns are secret", function()
+			game.setGlobal("issecretvalue", function(value)
+				return value == 9
+			end)
+			enterBattleground()
+			bg.scores = { { "Tester-Realm", 9, 9, 9 } }
+			local score, source, method, index, rows = ns.Tracker.FindOwnScore()
+			assert.are.same({ nil, nil, nil, nil, 1 }, { score, source, method, index, rows })
+			assert.are.same({}, game.errors)
+		end)
+
+		it("drops a value whose check raises", function()
+			game.setGlobal("issecretvalue", function(value)
+				if value == "Hidden-Name" then
+					error("cannot classify")
+				end
+				return false
+			end)
+			enterBattleground()
+			bg.scores = { { "Hidden-Name", 9, 9, 9 }, { "Tester-Realm", 5, 6, 7 } }
+			local score = ns.Tracker.FindOwnScore()
+			assert.are.same({ killingBlows = 5, honorableKills = 6, deaths = 7 }, score)
+		end)
+
 		it("records the match with its scoreboard line", function()
 			enterBattleground()
 			bg.winner = 0
