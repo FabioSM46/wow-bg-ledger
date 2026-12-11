@@ -138,3 +138,176 @@ function Rank.EndedAtCap(match)
 	local total, cap = count(match.rankAfter.total), count(match.rankAfter.weekCapTotal)
 	return total ~= nil and cap ~= nil and total >= cap
 end
+
+-- The seconds a match lasted: its duration, or endedAt - startedAt; nil when neither is a
+-- positive number.
+local function matchSeconds(match)
+	local duration = number(match.duration)
+	if duration ~= nil and duration > 0 then
+		return duration
+	end
+	local endedAt, startedAt = number(match.endedAt), number(match.startedAt)
+	if endedAt ~= nil and startedAt ~= nil and endedAt > startedAt then
+		return endedAt - startedAt
+	end
+	return nil
+end
+
+-- The time a match is placed at: endedAt, else startedAt; nil without either.
+local function matchTime(match)
+	return number(match.endedAt) or number(match.startedAt)
+end
+
+-- The rank points each battleground gave, over the matches that carry them (MatchPoints).
+--
+-- A match that ended at the week's cap (EndedAtCap) gave fewer points than it earned: it
+-- is counted in matches and capped, never in the rates.
+--
+-- Returns a dense array, fastest first, of
+--   { map, matches, capped, counted, points, seconds, timed, perMatch, perHour }
+--   matches   the map's matches with rank points
+--   capped    how many of them ended at the cap
+--   counted   matches - capped: the matches the rates read
+--   points    their rank points
+--   seconds   the match time of the counted matches whose length is known, timed of them
+--   perMatch  points / counted, nil when counted is 0
+--   perHour   the points of the timed matches per hour of their time, nil without one
+-- Order: perHour (a map without one last), then perMatch, then matches, then the map name.
+-- A map with no match carrying rank points is absent, never a row of zeros.
+function Rank.ByMap(matches)
+	local groups, order = {}, {}
+	for _, match in ipairs(type(matches) == "table" and matches or {}) do
+		local points = type(match) == "table" and type(match.map) == "string" and Rank.MatchPoints(match) or nil
+		if points ~= nil then
+			local row = groups[match.map]
+			if row == nil then
+				row = { map = match.map, matches = 0, capped = 0, counted = 0, points = 0, seconds = 0, timed = 0 }
+				row.timedPoints = 0
+				groups[match.map] = row
+				order[#order + 1] = row
+			end
+			row.matches = row.matches + 1
+			if Rank.EndedAtCap(match) then
+				row.capped = row.capped + 1
+			else
+				row.counted = row.counted + 1
+				row.points = row.points + points
+				local length = matchSeconds(match)
+				if length ~= nil then
+					row.seconds = row.seconds + length
+					row.timed = row.timed + 1
+					row.timedPoints = row.timedPoints + points
+				end
+			end
+		end
+	end
+	for _, row in ipairs(order) do
+		if row.counted > 0 then
+			row.perMatch = row.points / row.counted
+		end
+		if row.seconds > 0 then
+			row.perHour = row.timedPoints / row.seconds * 3600
+		end
+		row.timedPoints = nil
+	end
+	table.sort(order, function(a, b)
+		if (a.perHour ~= nil) ~= (b.perHour ~= nil) then
+			return a.perHour ~= nil
+		end
+		if a.perHour ~= nil and a.perHour ~= b.perHour then
+			return a.perHour > b.perHour
+		end
+		if (a.perMatch or -1) ~= (b.perMatch or -1) then
+			return (a.perMatch or -1) > (b.perMatch or -1)
+		end
+		if a.matches ~= b.matches then
+			return a.matches > b.matches
+		end
+		return a.map < b.map
+	end)
+	return order
+end
+
+-- The season total over time: one point per match whose rankAfter carries a total, oldest
+-- first (by endedAt, else startedAt; a match with neither is left out).
+--
+-- Returns a dense array of { at, map, total, level, cap, points, levelUp }:
+--   total    rankAfter.total;  level rankAfter.level;  cap rankAfter.weekCapTotal (or nil)
+--   points   MatchPoints (nil when the match has no total on entering)
+--   levelUp  true when the match ended at a higher level than it started at
+function Rank.Progress(matches)
+	local points = {}
+	for _, match in ipairs(type(matches) == "table" and matches or {}) do
+		local after = type(match) == "table" and match.rankAfter or nil
+		local at = type(match) == "table" and matchTime(match) or nil
+		local total = type(after) == "table" and count(after.total) or nil
+		if total ~= nil and at ~= nil then
+			local before = type(match.rankBefore) == "table" and count(match.rankBefore.level) or nil
+			local level = count(after.level)
+			points[#points + 1] = {
+				at = at,
+				map = type(match.map) == "string" and match.map or nil,
+				total = total,
+				level = level,
+				cap = count(after.weekCapTotal),
+				points = Rank.MatchPoints(match),
+				levelUp = before ~= nil and level ~= nil and level > before,
+			}
+		end
+	end
+	table.sort(points, function(a, b)
+		return a.at < b.at
+	end)
+	return points
+end
+
+-- The rank goal: the level to reach, what is left to it, and whether the week's cap stops
+-- the climb before it.
+--
+-- reading      the current Rank.Reading (Tracker.ReadRank)
+-- targetLevel  the level asked for (settings.goals.rankTarget); nil or not above the
+--              current level means the next one. It is capped to reading.maxLevel.
+-- targetTotal  the season total of targetLevel as the game reports it
+--              (GetTotalReputationForRenownLevel), or nil
+--
+-- Returns nil without a reading, else
+--   { level, targetLevel, targetTotal, total, remaining, reached, max,
+--     capLevel, capTotal, toCap, atCap, beyondCap }
+--   max        true at the season's last level: there is no next one
+--   remaining  targetTotal - total, at least 0; nil without either total
+--   reached    remaining is 0
+--   capLevel, capTotal  the week's maximum level and its total (nil when unknown)
+--   toCap      capTotal - total, at least 0; nil without either
+--   atCap      toCap is 0: no more rank points this week
+--   beyondCap  the target is above the week's maximum level: it cannot be reached this week
+function Rank.Goal(reading, targetLevel, targetTotal)
+	if type(reading) ~= "table" or count(reading.level) == nil then
+		return nil
+	end
+	local level, maxLevel = reading.level, count(reading.maxLevel)
+	local goal = { level = level, total = count(reading.total), max = maxLevel ~= nil and level >= maxLevel }
+	targetLevel = count(targetLevel)
+	if targetLevel ~= nil then
+		targetLevel = math.floor(targetLevel)
+	end
+	if targetLevel == nil or targetLevel <= level then
+		targetLevel = level + 1
+	end
+	if maxLevel ~= nil and targetLevel > maxLevel then
+		targetLevel = maxLevel
+	end
+	goal.targetLevel = targetLevel
+	goal.targetTotal = count(targetTotal)
+	if goal.total ~= nil and goal.targetTotal ~= nil then
+		goal.remaining = math.max(0, goal.targetTotal - goal.total)
+		goal.reached = goal.remaining == 0
+	end
+	goal.capLevel = count(reading.weekMaxLevel)
+	goal.capTotal = count(reading.weekCapTotal)
+	if goal.total ~= nil and goal.capTotal ~= nil then
+		goal.toCap = math.max(0, goal.capTotal - goal.total)
+		goal.atCap = goal.toCap == 0
+	end
+	goal.beyondCap = goal.capLevel ~= nil and targetLevel > goal.capLevel
+	return goal
+end

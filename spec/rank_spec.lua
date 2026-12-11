@@ -161,4 +161,152 @@ describe("Rank", function()
 			assert.is_false(Rank.EndedAtCap(nil))
 		end)
 	end)
+
+	-- A match with rank points: before and after totals, map, length and end time.
+	local function played(map, before, after, seconds, endedAt, extra)
+		local m = {
+			map = map,
+			duration = seconds,
+			endedAt = endedAt or 1000,
+			rankBefore = { level = 6, earned = 0, total = before },
+			rankAfter = { level = 6, earned = 0, total = after, weekCapTotal = 16600 },
+		}
+		for key, value in pairs(extra or {}) do
+			m[key] = value
+		end
+		return m
+	end
+
+	describe("ByMap", function()
+		it("gives each map's points, per match and per hour, fastest first", function()
+			local rows = Rank.ByMap({
+				played("Warsong Gulch", 8000, 8100, 900),
+				played("Arathi Basin", 8100, 8400, 1200),
+				played("Warsong Gulch", 8400, 8460, 900),
+				played("Arathi Basin", 8460, 8760, 1200),
+			})
+			assert.are.equal(2, #rows)
+			assert.are.equal("Arathi Basin", rows[1].map)
+			assert.are.equal(2, rows[1].matches)
+			assert.are.equal(600, rows[1].points)
+			assert.are.equal(300, rows[1].perMatch)
+			assert.are.equal(900, rows[1].perHour)
+			assert.are.equal(2400, rows[1].seconds)
+			assert.are.equal("Warsong Gulch", rows[2].map)
+			assert.are.equal(80, rows[2].perMatch)
+			assert.are.equal(320, rows[2].perHour)
+		end)
+
+		it("leaves capped matches out of the rates and counts them", function()
+			local capped = played("Alterac Valley", 16500, 16600, 1800)
+			local rows = Rank.ByMap({ played("Alterac Valley", 8000, 8200, 1800), capped })
+			assert.are.equal(2, rows[1].matches)
+			assert.are.equal(1, rows[1].capped)
+			assert.are.equal(1, rows[1].counted)
+			assert.are.equal(200, rows[1].points)
+			assert.are.equal(400, rows[1].perHour)
+		end)
+
+		it("puts a map without timed matches after the timed ones", function()
+			local rows = Rank.ByMap({
+				played("Warsong Gulch", 0, 500, nil, 1000, { endedAt = 1000, startedAt = nil }),
+				played("Arathi Basin", 0, 10, 3600),
+			})
+			assert.are.equal("Arathi Basin", rows[1].map)
+			assert.are.equal("Warsong Gulch", rows[2].map)
+			assert.is_nil(rows[2].perHour)
+			assert.are.equal(500, rows[2].perMatch)
+		end)
+
+		it("is empty without any match carrying rank points", function()
+			assert.are.same({}, Rank.ByMap({ { map = "Arathi Basin", result = "win" } }))
+			assert.are.same({}, Rank.ByMap(nil))
+			assert.are.same({}, Rank.ByMap({ "x", played(nil, 0, 10, 60) }))
+		end)
+	end)
+
+	describe("Progress", function()
+		it("lists the totals after each match in time order, with level ups", function()
+			local points = Rank.Progress({
+				played("Arathi Basin", 8350, 8450, 900, 3000, {
+					rankBefore = { level = 6, earned = 1600, total = 8350 },
+					rankAfter = { level = 7, earned = 50, total = 8450, weekCapTotal = 16600 },
+				}),
+				played("Warsong Gulch", 8160, 8350, 900, 2000),
+				{ map = "Old", endedAt = 500 },
+				played("No time", 1, 2, 9, nil, { endedAt = "x" }),
+			})
+			assert.are.equal(2, #points)
+			assert.are.same({
+				at = 2000,
+				map = "Warsong Gulch",
+				total = 8350,
+				level = 6,
+				cap = 16600,
+				points = 190,
+				levelUp = false,
+			}, points[1])
+			assert.are.equal(8450, points[2].total)
+			assert.is_true(points[2].levelUp)
+			assert.are.equal(100, points[2].points)
+		end)
+	end)
+
+	describe("Goal", function()
+		local reading = {
+			level = 6,
+			earned = 1410,
+			threshold = 1650,
+			total = 8160,
+			weekMaxLevel = 11,
+			maxLevel = 14,
+			weekCapTotal = 16600,
+		}
+
+		it("aims at the next rank by default", function()
+			local goal = Rank.Goal(reading, nil, 8400)
+			assert.are.equal(7, goal.targetLevel)
+			assert.are.equal(240, goal.remaining)
+			assert.is_false(goal.reached)
+			assert.are.equal(8440, goal.toCap)
+			assert.is_false(goal.atCap)
+			assert.is_false(goal.beyondCap)
+			assert.is_false(goal.max)
+		end)
+
+		it("says when the target is above the week's cap", function()
+			local goal = Rank.Goal(reading, 13, 22000)
+			assert.are.equal(13, goal.targetLevel)
+			assert.is_true(goal.beyondCap)
+			assert.are.equal(11, goal.capLevel)
+			assert.are.equal(13840, goal.remaining)
+		end)
+
+		it("reads a target at or below the current rank as the next one, and caps it to the last", function()
+			assert.are.equal(7, Rank.Goal(reading, 6).targetLevel)
+			assert.are.equal(7, Rank.Goal(reading, 2).targetLevel)
+			assert.are.equal(14, Rank.Goal(reading, 20).targetLevel)
+		end)
+
+		it("is reached at the target and at the cap at the week's total", function()
+			local top =
+				{ level = 11, earned = 0, total = 16600, weekMaxLevel = 11, maxLevel = 14, weekCapTotal = 16600 }
+			local goal = Rank.Goal(top, 11, 16600)
+			assert.are.equal(12, goal.targetLevel)
+			assert.is_true(goal.atCap)
+			assert.are.equal(0, goal.toCap)
+			assert.is_true(Rank.Goal(reading, 7, 8000).reached)
+			local last = { level = 14, earned = 0, total = 24750, maxLevel = 14 }
+			assert.is_true(Rank.Goal(last).max)
+		end)
+
+		it("leaves the remaining nil without totals, and is nil without a reading", function()
+			local goal = Rank.Goal({ level = 6, earned = 1410 }, nil, nil)
+			assert.is_nil(goal.remaining)
+			assert.is_nil(goal.toCap)
+			assert.is_false(goal.beyondCap)
+			assert.is_nil(Rank.Goal(nil))
+			assert.is_nil(Rank.Goal({ level = "6" }))
+		end)
+	end)
 end)

@@ -1,5 +1,5 @@
--- Logic/Projection.lua — honor and reputation projections: pace, remaining, estimate and
--- the next reputation standing.
+-- Logic/Projection.lua — honor, reputation and rank projections: pace, remaining, estimate
+-- and the next reputation standing.
 --
 -- Pure layer: no WoW API, no frame, no global, and no date() or time() call. The caller
 -- reads the clock and the game (current honor, the faction's standing and range) and
@@ -41,6 +41,7 @@ ns.Projection = Projection
 -- time order of matches; BGLedger.toc loads both before this file.
 local Stats = assert(ns.Stats, "Logic/Stats.lua must be loaded before Logic/Projection.lua")
 local Form = assert(ns.Form, "Logic/Form.lua must be loaded before Logic/Projection.lua")
+local Rank = assert(ns.Rank, "Logic/Rank.lua must be loaded before Logic/Projection.lua")
 
 local SECONDS_PER_DAY = 86400
 local SECONDS_PER_HOUR = 3600
@@ -259,6 +260,50 @@ function Projection.ReputationPace(matches, factionId, opts)
 	local pace = { basis = basis }
 	if #picked >= Projection.MIN_MATCHES then
 		pace.perMatch = total / #picked
+	end
+	return pace
+end
+
+-- The rank points pace over recent matches (issue #114): the matches whose rank points are
+-- known (Rank.MatchPoints), picked like HonorPace's (opts.kind "lastN" or "days"; turn-ins
+-- are not counted: they give no rank points). Of the picked matches, those that ended at the
+-- week's cap (Rank.EndedAtCap) are left out of the pace, since they gave fewer points than
+-- they earned, and counted in basis.capped.
+--
+-- Returns { perMatch, perHour, basis } as HonorPace; basis.matches counts the matches the
+-- pace read (capped ones excluded), basis.capped the ones left out, basis.turnins is 0.
+function Projection.RankPace(matches, opts)
+	local sampled, basis = sample(matches, opts, Rank.MatchPoints)
+	local picked, capped = {}, 0
+	for _, entry in ipairs(sampled) do
+		if Rank.EndedAtCap(entry.match) then
+			capped = capped + 1
+		else
+			picked[#picked + 1] = entry
+		end
+	end
+	local points, timedPoints, seconds, timed = 0, 0, 0, 0
+	for _, entry in ipairs(picked) do
+		points = points + entry.value
+		local length = matchSeconds(entry.match)
+		if length then
+			timedPoints = timedPoints + entry.value
+			seconds = seconds + length
+			timed = timed + 1
+		end
+	end
+	basis.matches = #picked
+	basis.capped = capped
+	basis.seconds = seconds
+	basis.turnins = 0
+	basis.turninValue = 0
+
+	local pace = { basis = basis }
+	if #picked >= Projection.MIN_MATCHES then
+		pace.perMatch = points / #picked
+	end
+	if timed >= Projection.MIN_MATCHES and seconds > 0 then
+		pace.perHour = timedPoints / seconds * SECONDS_PER_HOUR
 	end
 	return pace
 end

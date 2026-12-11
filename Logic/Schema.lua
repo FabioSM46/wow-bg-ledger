@@ -45,6 +45,10 @@ Schema.STANDINGS = { "hated", "hostile", "unfriendly", "neutral", "friendly", "h
 Schema.DEFAULT_HONOR_TARGET = 25000
 Schema.DEFAULT_STANDING = "exalted"
 
+-- The highest Season PvP rank (maxLevel of the rank's renown on WoW Forever, issue #113):
+-- the bound of settings.goals.rankTarget.
+Schema.MAX_RANK = 14
+
 -- Returns a new table on every call. faction is absent: nil means "the battleground faction
 -- of the player's side with the most recorded reputation, else Alterac Valley's"
 -- (Reputation.DefaultFaction).
@@ -63,7 +67,8 @@ end
 --       debug = false,
 --       window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" },
 --       minimap = { angle = 225, hidden = false },           -- D12
---       goals = { honorTarget = 25000, faction = nil, standing = "exalted" }, -- issue #80
+--       goals = { honorTarget = 25000, faction = nil, standing = "exalted",  -- issue #80
+--                 rankTarget = nil },                                       -- issue #114
 --     },
 --     chars = { ["Name-Realm"] = { matches = {}, open = nil, turnins = {} } },
 --   }
@@ -76,6 +81,9 @@ end
 -- turnins (since v7, issue #69) is a dense array of the character's battleground mark
 -- turn-ins, oldest first, each the record Logic/TurnIns.lua builds:
 --   { at, questId, marks = { [itemId] = n }, honor, reputation = { [factionId] = n } }
+--
+-- settings.goals.rankTarget (issue #114) is optional and nil by default (the next rank), so
+-- it came with v8 and needs no step of its own.
 --
 -- A match record since v8 may also carry rankBefore and rankAfter, the Season PvP rank on
 -- entering and after the end (Logic/Rank.lua, issue #113).
@@ -341,6 +349,8 @@ end
 --   faction      a positive whole faction ID, or nil (automatic, Reputation.DefaultFaction)
 --   standing     a name of Schema.STANDINGS, stored in lower case; anything else becomes
 --                Schema.DEFAULT_STANDING
+--   rankTarget   the Season PvP rank to reach (issue #114): a whole number from 1 to
+--                Schema.MAX_RANK, or nil (the next rank); anything else becomes nil
 -- Returns nil when db is not a table.
 function Schema.GoalSettings(db, maxHonor)
 	if type(db) ~= "table" then
@@ -374,6 +384,11 @@ function Schema.GoalSettings(db, maxHonor)
 
 	local standing = Schema.StandingId(goals.standing)
 	goals.standing = standing and Schema.STANDINGS[standing] or Schema.DEFAULT_STANDING
+
+	local rank = goals.rankTarget
+	if not finiteNumber(rank) or rank < 1 or rank > Schema.MAX_RANK or rank ~= math.floor(rank) then
+		goals.rankTarget = nil
+	end
 	return goals
 end
 

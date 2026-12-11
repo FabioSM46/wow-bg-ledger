@@ -4,8 +4,13 @@ describe("Projection", function()
 	local Projection
 
 	before_each(function()
-		Projection =
-			helper.load({ "Logic/Result.lua", "Logic/Stats.lua", "Logic/Form.lua", "Logic/Projection.lua" }).Projection
+		Projection = helper.load({
+			"Logic/Result.lua",
+			"Logic/Stats.lua",
+			"Logic/Form.lua",
+			"Logic/Rank.lua",
+			"Logic/Projection.lua",
+		}).Projection
 	end)
 
 	local DAY = 86400
@@ -531,6 +536,57 @@ describe("Projection", function()
 			assert.is_nil(Projection.NextStanding(100, nil, 3000, 4))
 			assert.is_nil(Projection.NextStanding(100, 0, nil, 4))
 			assert.is_nil(Projection.NextStanding(100, 0, 3000, nil))
+		end)
+	end)
+
+	describe("RankPace", function()
+		local function rankMatch(i, points, opts)
+			opts = opts or {}
+			local before = 8000 + i * 1000
+			return {
+				map = "Arathi Basin",
+				result = "win",
+				startedAt = NOW - (20 - i) * DAY,
+				endedAt = NOW - (20 - i) * DAY + 1200,
+				duration = opts.duration == nil and 1200 or opts.duration or nil,
+				rankBefore = { level = 6, earned = 0, total = before },
+				rankAfter = { level = 6, earned = 0, total = before + points, weekCapTotal = opts.cap or 99999 },
+			}
+		end
+
+		it("gives rank points per match and per hour", function()
+			local pace = Projection.RankPace({ rankMatch(1, 200), rankMatch(2, 300), rankMatch(3, 400) })
+			assert.are.equal(300, pace.perMatch)
+			assert.are.equal(900, pace.perHour)
+			assert.are.equal(3, pace.basis.matches)
+			assert.are.equal(0, pace.basis.capped)
+			assert.are.equal("lastN", pace.basis.kind)
+		end)
+
+		it("leaves out the matches that ended at the cap", function()
+			local capped = rankMatch(4, 10, { cap = 8000 + 4 * 1000 + 10 })
+			local pace = Projection.RankPace({ rankMatch(1, 200), rankMatch(2, 300), rankMatch(3, 400), capped })
+			assert.are.equal(300, pace.perMatch)
+			assert.are.equal(3, pace.basis.matches)
+			assert.are.equal(1, pace.basis.capped)
+		end)
+
+		it("is nil below MIN_MATCHES, and skips matches without rank points", function()
+			local pace = Projection.RankPace({ rankMatch(1, 200), rankMatch(2, 300), { map = "x", result = "win" } })
+			assert.is_nil(pace.perMatch)
+			assert.is_nil(pace.perHour)
+			assert.are.equal(2, pace.basis.matches)
+		end)
+
+		it("reads the last n matches with rank points, and the last days", function()
+			local list = {}
+			for i = 1, 6 do
+				list[i] = rankMatch(i, i * 100)
+			end
+			local pace = Projection.RankPace(list, { kind = "lastN", n = 3 })
+			assert.are.equal(500, pace.perMatch)
+			pace = Projection.RankPace(list, { kind = "days", days = 16, now = NOW })
+			assert.are.equal(3, pace.basis.matches)
 		end)
 	end)
 end)
