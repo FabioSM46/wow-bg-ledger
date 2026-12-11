@@ -56,6 +56,7 @@ read_globals = {
   "GetTime",
   "geterrorhandler",
   "IsInInstance",
+  "issecretvalue",
   "Minimap",
   "RequestBattlefieldScoreData",
   "UnitFactionGroup",

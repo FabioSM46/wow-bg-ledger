@@ -104,6 +104,14 @@ Alterac Valley matches:
   exactly 80 more each time, arriving within the 60 s settle window after the end, with no
   turn-in in between. The column leaves out an end-of-match bonus, so the currency difference is
   the honor of a match and the column only its fallback (D11, issue #89).
+- While a battleground is in progress the client hands addons **secret values**
+  (`issecretvalue`) in the scoreboard: the GUID and every score column (killing blows,
+  honorable kills, deaths, honor) of the rows, while the name, race and class stay plain. A
+  secret value can be passed around but not measured, compared or searched ("attempt to
+  compare ... a secret string value, while execution tainted"). So mid-match the own row,
+  recognised by its plain name, holds no score line (the dump says "own row not found"); at
+  the end of the match the values are readable again and the match is recorded with its
+  scoreboard line. The debug dump prints a secret value as `<secret>`.
 - `CreateLine` and `CreateTexture` exist on a plain `Frame`, so the line charts of v0.3 can use
   real lines.
 - Every event the addon registers exists on this client.
@@ -178,8 +186,16 @@ WoW has no built-in chart widget, so the addon draws its own:
 - [x] Rank tab: the season rank and the week's cap, a rank goal (`/bgl goal rank <n> | next`)
   with pace and estimate stopped at the weekly cap, rank points per battleground (per match
   and per hour) and the season total over time
-- [ ] Checked in the game client: a battleground recorded with the rank before and after, and
-  the Rank tab
+- [x] Checked in the game client: the Rank tab opens and `/bgl debug dump` reads the rank
+- [ ] Checked in the game client: a battleground recorded with the rank before and after
+
+## v0.7.1 — Secret scoreboard values
+
+- [x] `/bgl debug dump` prints a secret value as `<secret>` instead of stopping (#121)
+- [x] The own scoreboard row is looked up without ever comparing a secret value (#122)
+- [x] The game fact recorded: mid-match the scoreboard GUIDs and score columns are secret, the
+  names plain, so the score line is read at the end of the match (#123)
+- [x] Checked in game: the dump runs to the end inside a battleground in progress
 
 ## Open questions
 

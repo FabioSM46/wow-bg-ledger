@@ -342,6 +342,28 @@ end
 -- Reads scoreboard row i through C_PvP.GetScoreInfo (modern clients): a table with name,
 -- guid and the columns, honorGained included (unverified on WoW Forever: a missing field
 -- stays nil), or nil.
+-- A scoreboard value as the pure logic may handle it: nil when the client marks it secret.
+-- While a battleground is in progress the client hands addons the scoreboard GUIDs and score
+-- columns as secret values, which raise on any comparison (verified in game: "attempt to
+-- compare local 'value' (a secret string value ...)" in Logic/Scoreboard.lua). A secret
+-- value is no evidence either way, so it is dropped. Mid-match the own row can still be
+-- recognised by its plain name, but its score columns are all dropped, so it holds no score
+-- line (Scoreboard.Score needs three numbers) and FindOwnScore returns nil; the score line
+-- is read at the end of the match, when the values are readable again.
+-- When issecretvalue itself raises, the value is dropped too (fail closed, unlike the debug
+-- dump, which formats every value under pcall anyway): a secret value let through would
+-- raise in Logic/Scoreboard.lua inside the end-of-match handler and lose the whole match,
+-- while a dropped value costs at most the scoreboard line.
+local function plain(value)
+	if type(issecretvalue) == "function" then
+		local ok, secret = pcall(issecretvalue, value)
+		if not ok or secret == true then
+			return nil
+		end
+	end
+	return value
+end
+
 local function scoreInfoRow(i)
 	local pvp = C_PvP
 	if type(pvp) ~= "table" then
@@ -352,12 +374,12 @@ local function scoreInfoRow(i)
 		return nil
 	end
 	return {
-		name = info.name,
-		guid = info.guid,
-		killingBlows = info.killingBlows,
-		honorableKills = info.honorableKills,
-		deaths = info.deaths,
-		honorGained = info.honorGained,
+		name = plain(info.name),
+		guid = plain(info.guid),
+		killingBlows = plain(info.killingBlows),
+		honorableKills = plain(info.honorableKills),
+		deaths = plain(info.deaths),
+		honorGained = plain(info.honorGained),
 	}
 end
 
@@ -366,11 +388,11 @@ end
 local function battlefieldScoreRow(i)
 	local name, killingBlows, honorableKills, deaths, honorGained = safe(GetBattlefieldScore, i)
 	return {
-		name = name,
-		killingBlows = killingBlows,
-		honorableKills = honorableKills,
-		deaths = deaths,
-		honorGained = honorGained,
+		name = plain(name),
+		killingBlows = plain(killingBlows),
+		honorableKills = plain(honorableKills),
+		deaths = plain(deaths),
+		honorGained = plain(honorGained),
 	}
 end
 
@@ -411,7 +433,7 @@ function Tracker.FindOwnScore()
 	if rows == nil or name == nil then
 		return nil, nil, nil, nil, rows
 	end
-	local me = { name = name, realm = realm, guid = nonEmpty(safe(UnitGUID, "player")) }
+	local me = { name = name, realm = realm, guid = nonEmpty(plain(safe(UnitGUID, "player"))) }
 	for _, source in ipairs(SCORE_SOURCES) do
 		if source.available() then
 			local list = {}
