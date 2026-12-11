@@ -18,6 +18,7 @@ describe("/bgl debug", function()
 	}
 	local game, ns
 	local API = {
+		"issecretvalue",
 		"C_Container",
 		"C_CurrencyInfo",
 		"C_Item",
@@ -255,6 +256,48 @@ describe("/bgl debug", function()
 			assert.truthy(chatContains("GetPVPLifetimeStats n/a"))
 			assert.truthy(chatContains("CreateLine: n/a"))
 			assert.is_false(game.global("BGLedgerDB").settings.debug)
+		end)
+
+		-- Seen in game (issue in v0.7.0): inside a battleground other players' scoreboard names
+		-- are secret strings; measuring one raised and stopped the dump before the rank lines.
+		it("prints a secret value as <secret> and goes on with the rest of the dump", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.setGlobal("issecretvalue", function(value)
+				return value == "Hidden-Name"
+			end)
+			game.setGlobal("GetNumBattlefieldScores", function()
+				return 1
+			end)
+			game.setGlobal("GetBattlefieldScore", function()
+				return "Hidden-Name", 1, 2, 3, 40
+			end)
+			game.setGlobal("C_MajorFactions", {
+				GetMajorFactionProgressionInfo = function()
+					return { renownLevel = 6, renownReputationEarned = 1410 }
+				end,
+			})
+			bgl("debug dump")
+			assert.truthy(chatContains("scoreboard: GetBattlefieldScore(1) (<secret>, 1, 2, 3, 40)"))
+			assert.falsy(chatContains("Hidden-Name"))
+			assert.truthy(chatContains("rank: C_MajorFactions.GetMajorFactionProgressionInfo(2800)"))
+			assert.are.same({}, game.errors)
+		end)
+
+		it("prints a secret value inside a table as <secret>", function()
+			game.fire("ADDON_LOADED", "BGLedger")
+			game.setGlobal("issecretvalue", function(value)
+				return value == "Hidden-Name"
+			end)
+			game.setGlobal("GetNumBattlefieldScores", function()
+				return 1
+			end)
+			game.setGlobal("C_PvP", {
+				GetScoreInfo = function()
+					return { name = "Hidden-Name", killingBlows = 1 }
+				end,
+			})
+			bgl("debug dump")
+			assert.truthy(chatContains("scoreboard: C_PvP.GetScoreInfo(1) {name=<secret>,"))
 		end)
 
 		it("prints the raw rank progress and the reading the tracker records", function()
