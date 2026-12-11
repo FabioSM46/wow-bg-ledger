@@ -384,8 +384,9 @@ describe("match tracker", function()
 		assert.are.same({ killingBlows = 3, honorableKills = 7, deaths = 1 }, char().matches[1].score)
 	end)
 
-	-- Seen in game (v0.7.0): during a match other players' names are secret strings, and
-	-- comparing one raised in Logic/Scoreboard.lua. The pure logic must never receive one.
+	-- Seen in game (v0.7.0): during a match scoreboard values are secret, and comparing one
+	-- raised in Logic/Scoreboard.lua. The pure logic must never receive one; a secret name
+	-- stands here for any of them.
 	describe("when the client marks scoreboard values secret", function()
 		before_each(function()
 			game.setGlobal("issecretvalue", function(value)

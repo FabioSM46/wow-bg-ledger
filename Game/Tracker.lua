@@ -343,10 +343,11 @@ end
 -- guid and the columns, honorGained included (unverified on WoW Forever: a missing field
 -- stays nil), or nil.
 -- A scoreboard value as the pure logic may handle it: nil when the client marks it secret.
--- Inside a battleground in progress the client hands addons other players' scoreboard
--- names as secret strings, which raise on any comparison (verified in game: "attempt to
+-- While a battleground is in progress the client hands addons the scoreboard GUIDs and score
+-- columns as secret values, which raise on any comparison (verified in game: "attempt to
 -- compare local 'value' (a secret string value ...)" in Logic/Scoreboard.lua). A secret
--- name is no evidence either way, so it is dropped and the row is matched on what is left.
+-- value is no evidence either way, so it is dropped and the row is matched on what is left;
+-- mid-match that leaves no score columns, and the own row is read at the end of the match.
 local function plain(value)
 	if type(issecretvalue) == "function" then
 		local ok, secret = pcall(issecretvalue, value)

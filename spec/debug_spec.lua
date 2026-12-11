@@ -258,8 +258,8 @@ describe("/bgl debug", function()
 			assert.is_false(game.global("BGLedgerDB").settings.debug)
 		end)
 
-		-- Seen in game (issue in v0.7.0): inside a battleground other players' scoreboard names
-		-- are secret strings; measuring one raised and stopped the dump before the rank lines.
+		-- Seen in game (v0.7.0): during a match scoreboard values are secret strings; measuring
+		-- one raised and stopped the dump before the rank lines.
 		it("prints a secret value as <secret> and goes on with the rest of the dump", function()
 			game.fire("ADDON_LOADED", "BGLedger")
 			game.setGlobal("issecretvalue", function(value)
