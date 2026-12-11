@@ -281,16 +281,17 @@ describe("ChartData", function()
 				value = 900,
 				tooltip = {
 					"Arathi Basin",
-					"Matches with rank points: 3",
+					"Matches counted: 2 (1 at the week's cap left out)",
 					"Rank points: 600",
 					"Per match: 300",
 					"Per hour: 900",
-					"Ended at the week's cap (left out): 1",
 				},
 			}, bars[1])
 			assert.is_nil(bars[2].value)
 			assert.are.equal("Per hour: -", bars[2].tooltip[5])
-			assert.are.equal(5, #bars[2].tooltip)
+			assert.are.equal("Matches counted: 1", bars[2].tooltip[2])
+			-- A row without the counts reads zero, never raises.
+			assert.are.equal("Matches counted: 0", ChartData.RankPerMap({ { map = "x" } })[1].tooltip[2])
 		end)
 
 		it("skips malformed rows", function()

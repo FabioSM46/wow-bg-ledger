@@ -253,6 +253,39 @@ describe("Rank", function()
 	end)
 
 	describe("Goal", function()
+		-- A totalOf that answers total for any level, and records the levels it was asked.
+		local asked
+		local function totals(total)
+			asked = {}
+			return function(level)
+				asked[#asked + 1] = level
+				return total
+			end
+		end
+
+		it("reads the total of the level it resolved, not the one asked for", function()
+			local goal = Rank.Goal({ level = 6, earned = 1410, total = 8160, maxLevel = 14 }, 6, function(level)
+				return ({ [6] = 6750, [7] = 8400 })[level]
+			end)
+			assert.are.equal(7, goal.targetLevel)
+			assert.are.equal(8400, goal.targetTotal)
+			assert.are.equal(240, goal.remaining)
+			assert.is_false(goal.reached)
+			Rank.Goal({ level = 6, earned = 0, maxLevel = 9 }, 12, totals(1))
+			assert.are.same({ 9 }, asked)
+		end)
+
+		it("leaves the target total nil when totalOf raises or gives no number", function()
+			local base = { level = 6, earned = 0, total = 6750 }
+			assert.is_nil(Rank.Goal(base, nil, function()
+				error("boom")
+			end).targetTotal)
+			assert.is_nil(Rank.Goal(base, nil, function()
+				return "8400"
+			end).remaining)
+			assert.is_nil(Rank.Goal(base, nil, 8400).targetTotal)
+		end)
+
 		local reading = {
 			level = 6,
 			earned = 1410,
@@ -264,7 +297,7 @@ describe("Rank", function()
 		}
 
 		it("aims at the next rank by default", function()
-			local goal = Rank.Goal(reading, nil, 8400)
+			local goal = Rank.Goal(reading, nil, totals(8400))
 			assert.are.equal(7, goal.targetLevel)
 			assert.are.equal(240, goal.remaining)
 			assert.is_false(goal.reached)
@@ -275,7 +308,7 @@ describe("Rank", function()
 		end)
 
 		it("says when the target is above the week's cap", function()
-			local goal = Rank.Goal(reading, 13, 22000)
+			local goal = Rank.Goal(reading, 13, totals(22000))
 			assert.are.equal(13, goal.targetLevel)
 			assert.is_true(goal.beyondCap)
 			assert.are.equal(11, goal.capLevel)
@@ -291,11 +324,11 @@ describe("Rank", function()
 		it("is reached at the target and at the cap at the week's total", function()
 			local top =
 				{ level = 11, earned = 0, total = 16600, weekMaxLevel = 11, maxLevel = 14, weekCapTotal = 16600 }
-			local goal = Rank.Goal(top, 11, 16600)
+			local goal = Rank.Goal(top, 11, totals(16600))
 			assert.are.equal(12, goal.targetLevel)
 			assert.is_true(goal.atCap)
 			assert.are.equal(0, goal.toCap)
-			assert.is_true(Rank.Goal(reading, 7, 8000).reached)
+			assert.is_true(Rank.Goal(reading, 7, totals(8000)).reached)
 			local last = { level = 14, earned = 0, total = 24750, maxLevel = 14 }
 			assert.is_true(Rank.Goal(last).max)
 		end)

@@ -189,17 +189,19 @@ end
 
 -- The tooltip lines of one Rank.ByMap row.
 local function rankTooltip(row)
-	local lines = {
+	-- points, perMatch and perHour cover the counted matches only: the capped ones are named
+	-- next to the count, so the divisor is on screen.
+	local counted = "Matches counted: " .. exact(count(row, "counted"))
+	if count(row, "capped") > 0 then
+		counted = counted .. " (" .. exact(count(row, "capped")) .. " at the week's cap left out)"
+	end
+	return {
 		row.map,
-		"Matches with rank points: " .. exact(count(row, "matches")),
+		counted,
 		"Rank points: " .. exact(count(row, "points")),
 		"Per match: " .. rate(row.perMatch),
 		"Per hour: " .. rate(row.perHour),
 	}
-	if count(row, "capped") > 0 then
-		lines[#lines + 1] = "Ended at the week's cap (left out): " .. exact(count(row, "capped"))
-	end
-	return lines
 end
 
 -- One bar per Rank.ByMap row: the rank points per hour (nil, drawn as "no data", for a map

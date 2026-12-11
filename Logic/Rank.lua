@@ -267,8 +267,10 @@ end
 -- reading      the current Rank.Reading (Tracker.ReadRank)
 -- targetLevel  the level asked for (settings.goals.rankTarget); nil or not above the
 --              current level means the next one. It is capped to reading.maxLevel.
--- targetTotal  the season total of targetLevel as the game reports it
---              (GetTotalReputationForRenownLevel), or nil
+-- totalOf      a function(level) giving the season total of a level as the game reports
+--              it (Tracker.ReadRankTotal), called once with the resolved targetLevel, so
+--              the total always belongs to the level the goal aims at; nil, or a function
+--              that raises or returns no number, leaves targetTotal nil
 --
 -- Returns nil without a reading, else
 --   { level, targetLevel, targetTotal, total, remaining, reached, max,
@@ -280,7 +282,7 @@ end
 --   toCap      capTotal - total, at least 0; nil without either
 --   atCap      toCap is 0: no more rank points this week
 --   beyondCap  the target is above the week's maximum level: it cannot be reached this week
-function Rank.Goal(reading, targetLevel, targetTotal)
+function Rank.Goal(reading, targetLevel, totalOf)
 	if type(reading) ~= "table" or count(reading.level) == nil then
 		return nil
 	end
@@ -297,7 +299,10 @@ function Rank.Goal(reading, targetLevel, targetTotal)
 		targetLevel = maxLevel
 	end
 	goal.targetLevel = targetLevel
-	goal.targetTotal = count(targetTotal)
+	if type(totalOf) == "function" then
+		local ok, total = pcall(totalOf, targetLevel)
+		goal.targetTotal = ok and count(total) or nil
+	end
 	if goal.total ~= nil and goal.targetTotal ~= nil then
 		goal.remaining = math.max(0, goal.targetTotal - goal.total)
 		goal.reached = goal.remaining == 0
