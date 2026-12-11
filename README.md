@@ -8,7 +8,7 @@ played, wins, losses, draws and early leaves, honor, marks, and statistics and c
 
 ## Status
 
-Version 0.7.0: every battleground is recorded automatically (result, honor, marks, reputation,
+Version 0.7.1: every battleground is recorded automatically (result, honor, marks, reputation,
 your scoreboard line, the Season PvP rank points) and shown in `/bgl` and in a window with an
 overview, the match history, per-map charts, trends, goals and the PvP rank (which
 battleground gives the most rank points, and when the next rank is reached), per character or
