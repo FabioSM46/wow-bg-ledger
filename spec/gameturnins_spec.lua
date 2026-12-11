@@ -12,6 +12,7 @@ describe("mark turn-in recorder", function()
 		"Logic/Scoreboard.lua",
 		"Logic/Reputation.lua",
 		"Logic/TurnIns.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",

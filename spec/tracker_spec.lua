@@ -9,6 +9,7 @@ describe("match tracker", function()
 		"Logic/Stats.lua",
 		"Logic/Scoreboard.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Game/Slash.lua",
@@ -17,6 +18,7 @@ describe("match tracker", function()
 	}
 	local API = {
 		"C_CurrencyInfo",
+		"C_MajorFactions",
 		"C_PvP",
 		"C_Reputation",
 		"C_Timer",
@@ -1057,6 +1059,153 @@ describe("match tracker", function()
 				end
 			end
 			assert.is_true(found)
+		end)
+	end)
+
+	describe("rank", function()
+		-- C_MajorFactions as WoW Forever answers it for the PvP rank (faction 2800).
+		local TOTALS = { [6] = 6750, [7] = 8400, [9] = 12150, [11] = 16600 }
+
+		local function installRank()
+			bg.rank = { level = 6, earned = 1410 }
+			game.setGlobal("C_MajorFactions", {
+				GetMajorFactionProgressionInfo = function(id)
+					if id ~= 2800 or bg.rank == nil then
+						return nil
+					end
+					return {
+						renownLevel = bg.rank.level,
+						renownReputationEarned = bg.rank.earned,
+						renownLevelThreshold = 1650,
+						maxLevel = 14,
+						currentWeekProgressiveMaxLevel = 11,
+						previousWeekProgressiveMaxLevel = 9,
+						weekNumber = 6,
+					}
+				end,
+				GetTotalReputationForRenownLevel = function(id, level)
+					if id ~= 2800 then
+						return nil
+					end
+					return TOTALS[level]
+				end,
+			})
+		end
+
+		local function win()
+			bg.winner = bg.faction == "Horde" and 0 or 1
+			bg.scores = { { "Tester", 1, 1, 1 } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+		end
+
+		describe("ReadRank", function()
+			it("reads the rank, the season total and the week's cap", function()
+				installRank()
+				assert.are.same({
+					level = 6,
+					earned = 1410,
+					threshold = 1650,
+					total = 8160,
+					weekMaxLevel = 11,
+					maxLevel = 14,
+					weekCapTotal = 16600,
+				}, ns.Tracker.ReadRank())
+			end)
+
+			it("is nil on a client without C_MajorFactions or without the rank's progress", function()
+				assert.is_nil(ns.Tracker.ReadRank())
+				game.setGlobal("C_MajorFactions", {})
+				assert.is_nil(ns.Tracker.ReadRank())
+				installRank()
+				bg.rank = nil
+				assert.is_nil(ns.Tracker.ReadRank())
+			end)
+
+			it("is nil when the progress raises or carries no numbers", function()
+				game.setGlobal("C_MajorFactions", {
+					GetMajorFactionProgressionInfo = function()
+						error("boom")
+					end,
+				})
+				assert.is_nil(ns.Tracker.ReadRank())
+				game.setGlobal("C_MajorFactions", {
+					GetMajorFactionProgressionInfo = function()
+						return { renownLevel = "6", renownReputationEarned = 1410 }
+					end,
+				})
+				assert.is_nil(ns.Tracker.ReadRank())
+			end)
+
+			it("keeps the reading without totals when GetTotalReputationForRenownLevel is missing", function()
+				installRank()
+				game.global("C_MajorFactions").GetTotalReputationForRenownLevel = nil
+				local reading = ns.Tracker.ReadRank()
+				assert.are.equal(6, reading.level)
+				assert.are.equal(1410, reading.earned)
+				assert.is_nil(reading.total)
+				assert.is_nil(reading.weekCapTotal)
+			end)
+		end)
+
+		it("records the rank on entering and after the end", function()
+			installRank()
+			enterBattleground()
+			assert.are.same({ level = 6, earned = 1410, total = 8160 }, char().open.rankBefore)
+			bg.rank.earned = 1600
+			win()
+			local match = char().matches[1]
+			assert.are.same(
+				{ level = 6, earned = 1600, total = 8350, weekMaxLevel = 11, weekCapTotal = 16600 },
+				match.rankAfter
+			)
+			assert.are.equal(190, ns.Rank.MatchPoints(match))
+		end)
+
+		it("keeps the rank on entering across a /reload inside the battleground", function()
+			installRank()
+			enterBattleground()
+			bg.rank.earned = 1500
+			reload()
+			game.fire("PLAYER_ENTERING_WORLD")
+			game.fire("UPDATE_BATTLEFIELD_STATUS", 1)
+			assert.are.equal(8160, char().open.rankBefore.total)
+		end)
+
+		it("records a match without rank fields on a client that reports no rank", function()
+			enterBattleground()
+			win()
+			assert.is_nil(char().matches[1].rankBefore)
+			assert.is_nil(char().matches[1].rankAfter)
+		end)
+
+		it("settles the rank after the end, across a level up, within the rank window only", function()
+			installRank()
+			enterBattleground()
+			bg.rank.earned = 1600
+			win()
+			bg.now, bg.rank.level, bg.rank.earned = 1005, 7, 50
+			game.fire("UPDATE_FACTION")
+			assert.are.equal(8450, char().matches[1].rankAfter.total)
+			assert.are.equal(290, ns.Rank.MatchPoints(char().matches[1]))
+			bg.now, bg.rank.earned = 1000 + ns.Tracker.HONOR_SETTLE, 80
+			runTimers()
+			assert.are.equal(8480, char().matches[1].rankAfter.total)
+			bg.now, bg.rank.earned = 1000 + ns.Tracker.RANK_WINDOW + 1, 500
+			game.fire("CURRENCY_DISPLAY_UPDATE")
+			assert.are.equal(8480, char().matches[1].rankAfter.total)
+		end)
+
+		it("stops settling the rank at a quest turn-in right after the match", function()
+			installRank()
+			enterBattleground()
+			bg.rank.earned = 1600
+			win()
+			bg.now = 1005
+			game.fire("QUEST_COMPLETE")
+			bg.rank.earned = 1650
+			game.fire("UPDATE_FACTION")
+			game.fire("CURRENCY_DISPLAY_UPDATE")
+			assert.are.equal(8350, char().matches[1].rankAfter.total)
 		end)
 	end)
 end)

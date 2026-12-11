@@ -79,6 +79,19 @@ Alterac Valley matches:
 - Honor is currency **1792** ("Honor Points", `maxQuantity` 25000) through
   `C_CurrencyInfo.GetCurrencyInfo`; IDs 392 and 1901 return nothing and `GetHonorCurrency` does
   not exist. `GetPVPSessionStats` and `GetPVPLifetimeStats` exist.
+- The Season PvP rank (PvP tab of the character window, `PVPRankFrame`) is the renown of
+  faction **2800**, read with `C_MajorFactions.GetMajorFactionProgressionInfo(2800)`:
+  `renownLevel` (the rank), `renownReputationEarned` / `renownLevelThreshold` (the tab's "Rank
+  Points 1410 / 1650"), `maxLevel` 14, `currentWeekProgressiveMaxLevel` (the week's cap level),
+  `previousWeekProgressiveMaxLevel` and `weekNumber`. Faction 2800 is not listed by
+  `GetMajorFactionIDs()`: it is read by ID. `GetTotalReputationForRenownLevel(2800, level)`
+  gives the points needed to reach a level (6 → 6750, 7 → 8400); the tab's "Total Rank
+  Progress" is that total for the current level plus the points earned in it (6750 + 1410 =
+  8160), and its cap is the total of the week's maximum level. The classic rank API is absent
+  (`UnitPVPRank`, `GetPVPRankProgress` are `nil`), the honor level system is inert (level 1,
+  0 / 5500), currency 3473 "Renown - PvP Rank" holds only the level and currency 3468 "Rank
+  Points" is undiscovered and zero. Every match records the rank on entering and after the end
+  (issue #113).
 - `GetNumBattlefieldScores()` returns every row (80 in Alterac Valley). `C_PvP.GetScoreInfo(i)`
   exists and returns a table with `name`, `guid`, `killingBlows`, `honorableKills` and `deaths`;
   the own row is found by `guid == UnitGUID("player")` (`Player-<server>-<hex>` on both sides,
