@@ -171,6 +171,16 @@ WoW has no built-in chart widget, so the addon draws its own:
 - [ ] Checked in the game client (the layout was verified against a rendering of the frame
   tree outside the game)
 
+## v0.7 — Season PvP rank
+
+- [x] Every match records the Season PvP rank on entering and after the end (renown of faction
+  2800, schema v8), and `/bgl debug dump` prints the raw reading
+- [x] Rank tab: the season rank and the week's cap, a rank goal (`/bgl goal rank <n> | next`)
+  with pace and estimate stopped at the weekly cap, rank points per battleground (per match
+  and per hour) and the season total over time
+- [ ] Checked in the game client: a battleground recorded with the rank before and after, and
+  the Rank tab
+
 ## Open questions
 
 - What does `GetBattlefieldWinner()` return for a draw on WoW Forever? Verify with `/bgl debug`.
