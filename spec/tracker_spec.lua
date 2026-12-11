@@ -1188,6 +1188,7 @@ describe("match tracker", function()
 		end)
 
 		it("settles the rank after the end, across a level up, within the rank window only", function()
+			assert.are.equal(ns.Tracker.HONOR_WINDOW, ns.Tracker.RANK_WINDOW)
 			installRank()
 			enterBattleground()
 			bg.rank.earned = 1600

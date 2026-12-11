@@ -224,6 +224,14 @@ local function goalPanel(input, goal)
 		return panel
 	end
 	local rate = Projection.MatchesPerDay(input.matches, input.now, Projection.DEFAULT_DAYS)
+	if goal.beyondCap and goal.toCap == nil then
+		panel.message = string.format(
+			"Rank %s is above this week's cap (rank %s), and the game reports no total for the cap.",
+			whole(goal.targetLevel),
+			whole(goal.capLevel)
+		)
+		return panel
+	end
 	if goal.beyondCap then
 		-- The weekly cap growth is not known in advance: the estimate stops at the cap.
 		estimateRows(rows, goal.toCap, pace, rate, input, "Cap reached on")
