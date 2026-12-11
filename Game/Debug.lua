@@ -84,19 +84,45 @@ function Debug.IsOn()
 	return db ~= nil and type(db.settings) == "table" and db.settings.debug == true
 end
 
+-- What the dump prints for a secret value: inside a battleground the client hands addons
+-- other players' scoreboard names as secret strings, which can be passed around but not
+-- measured, cut or searched (verified in game: #value raised "attempt to get length of
+-- local 'value' (a secret string value ...)" and stopped the dump).
+Debug.SECRET = "<secret>"
+
+-- Whether the client marks value as secret (issecretvalue, guarded: older clients lack it).
+local function isSecret(value)
+	if type(issecretvalue) ~= "function" then
+		return false
+	end
+	local ok, secret = pcall(issecretvalue, value)
+	return ok and secret == true
+end
+
+-- A string as the dump prints it: quoted, cut to MAX_STRING characters, pipes escaped.
+local function formatString(value)
+	local cut = ""
+	if #value > MAX_STRING then
+		-- Cut on a UTF-8 character boundary: drop a lead byte and its continuation
+		-- bytes left dangling at the end.
+		value = string.gsub(string.sub(value, 1, MAX_STRING), "[\192-\255][\128-\191]*$", "")
+		cut = "..."
+	end
+	-- Escape after the cut: chat messages carry |c colours and |H links, and an
+	-- unescaped pipe would render as markup (or a half escape) instead of text.
+	return '"' .. string.gsub(value, "|", "||") .. '"' .. cut
+end
+
 local function format(value)
+	if isSecret(value) then
+		return Debug.SECRET
+	end
 	local kind = type(value)
 	if kind == "string" then
-		local cut = ""
-		if #value > MAX_STRING then
-			-- Cut on a UTF-8 character boundary: drop a lead byte and its continuation
-			-- bytes left dangling at the end.
-			value = string.gsub(string.sub(value, 1, MAX_STRING), "[\192-\255][\128-\191]*$", "")
-			cut = "..."
-		end
-		-- Escape after the cut: chat messages carry |c colours and |H links, and an
-		-- unescaped pipe would render as markup (or a half escape) instead of text.
-		return '"' .. string.gsub(value, "|", "||") .. '"' .. cut
+		-- Any other string the client refuses to measure or cut is printed the same way,
+		-- so one protected value never stops the rest of the dump.
+		local ok, text = pcall(formatString, value)
+		return ok and text or Debug.SECRET
 	elseif kind == "table" then
 		-- One level only: enough for the info tables the C_ APIs return.
 		local keys = {}
