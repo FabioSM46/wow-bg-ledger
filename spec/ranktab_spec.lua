@@ -225,6 +225,17 @@ describe("RankTab", function()
 			)
 		end)
 
+		it("gives no estimate above the cap when the game reports no total for the cap", function()
+			local data =
+				RankTab.Data(input({ goals = { rankTarget = 13 }, reading = reading({ weekCapTotal = false }) }))
+			assert.are.equal(
+				"Rank 13 is above this week's cap (rank 11), and the game reports no total for the cap.",
+				data.goal.message
+			)
+			assert.is_nil(rows(data.goal)["Matches left"])
+			assert.is_nil(rows(data.goal)["Cap reached on"])
+		end)
+
 		it("says why there is no estimate", function()
 			assert.are.equal(
 				"At this week's cap: no more rank points until the cap rises.",

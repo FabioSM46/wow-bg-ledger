@@ -57,7 +57,7 @@ Tracker.REPUTATION_WINDOW = 15
 -- match's rankAfter: the same as HONOR_WINDOW, since rank points come with the match's
 -- honor. A quest turn-in inside it (rank points from Gadgetzan tasks) stops it through
 -- Tracker.StopSettling, like the honor.
-Tracker.RANK_WINDOW = 60
+Tracker.RANK_WINDOW = Tracker.HONOR_WINDOW
 
 -- Seconds after a recorded match when the honor is read once more: the fallback for a
 -- client without CURRENCY_DISPLAY_UPDATE.
