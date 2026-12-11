@@ -346,8 +346,10 @@ end
 -- While a battleground is in progress the client hands addons the scoreboard GUIDs and score
 -- columns as secret values, which raise on any comparison (verified in game: "attempt to
 -- compare local 'value' (a secret string value ...)" in Logic/Scoreboard.lua). A secret
--- value is no evidence either way, so it is dropped and the row is matched on what is left;
--- mid-match that leaves no score columns, and the own row is read at the end of the match.
+-- value is no evidence either way, so it is dropped. Mid-match the own row can still be
+-- recognised by its plain name, but its score columns are all dropped, so it holds no score
+-- line (Scoreboard.Score needs three numbers) and FindOwnScore returns nil; the score line
+-- is read at the end of the match, when the values are readable again.
 local function plain(value)
 	if type(issecretvalue) == "function" then
 		local ok, secret = pcall(issecretvalue, value)

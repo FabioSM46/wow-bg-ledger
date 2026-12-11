@@ -108,9 +108,10 @@ Alterac Valley matches:
   (`issecretvalue`) in the scoreboard: the GUID and every score column (killing blows,
   honorable kills, deaths, honor) of the rows, while the name, race and class stay plain. A
   secret value can be passed around but not measured, compared or searched ("attempt to
-  compare ... a secret string value, while execution tainted"). So the own row is not found
-  mid-match; at the end of the match the values are readable again and the match is recorded
-  with its scoreboard line. The debug dump prints a secret value as `<secret>`.
+  compare ... a secret string value, while execution tainted"). So mid-match the own row,
+  recognised by its plain name, holds no score line (the dump says "own row not found"); at
+  the end of the match the values are readable again and the match is recorded with its
+  scoreboard line. The debug dump prints a secret value as `<secret>`.
 - `CreateLine` and `CreateTexture` exist on a plain `Frame`, so the line charts of v0.3 can use
   real lines.
 - Every event the addon registers exists on this client.
