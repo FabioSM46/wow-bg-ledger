@@ -24,7 +24,8 @@ describe("Session", function()
 	end
 
 	before_each(function()
-		Session = helper.load({ "Logic/Result.lua", "Logic/Reputation.lua", "Logic/Session.lua" }).Session
+		Session =
+			helper.load({ "Logic/Result.lua", "Logic/Reputation.lua", "Logic/Rank.lua", "Logic/Session.lua" }).Session
 		store = { matches = {} }
 	end)
 
@@ -36,7 +37,13 @@ describe("Session", function()
 
 	it("needs Logic/Reputation.lua loaded first", function()
 		assert.has_error(function()
-			helper.load({ "Logic/Result.lua", "Logic/Session.lua" })
+			helper.load({ "Logic/Result.lua", "Logic/Rank.lua", "Logic/Session.lua" })
+		end)
+	end)
+
+	it("needs Logic/Rank.lua loaded first", function()
+		assert.has_error(function()
+			helper.load({ "Logic/Result.lua", "Logic/Reputation.lua", "Logic/Session.lua" })
 		end)
 	end)
 
@@ -584,6 +591,80 @@ describe("Session", function()
 				assert.are.equal("updated", action)
 				assert.are.equal("left", match.result)
 				assert.are.same({ [889] = 10 }, match.reputation)
+			end)
+		end)
+	end)
+
+	describe("rank", function()
+		local function reading(earned, total)
+			return {
+				level = 6,
+				earned = earned,
+				threshold = 1650,
+				total = total,
+				weekMaxLevel = 11,
+				maxLevel = 14,
+				weekCapTotal = 16600,
+			}
+		end
+
+		it("stores the rank on entering a new match and keeps it on a rejoin", function()
+			local _, match = Session.OnEnterBattleground(store, enter({ rank = reading(1410, 8160) }))
+			assert.are.same({ level = 6, earned = 1410, total = 8160 }, match.rankBefore)
+			Session.OnEnterBattleground(store, enter({ now = 1100, rank = reading(1500, 8250) }))
+			assert.are.same({ level = 6, earned = 1410, total = 8160 }, store.open.rankBefore)
+		end)
+
+		it("stores no rank, never zeros, when the game reported none", function()
+			local _, match = Session.OnEnterBattleground(store, enter({ rank = { level = "6" } }))
+			assert.is_nil(match.rankBefore)
+			Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000 })
+			assert.is_nil(store.matches[1].rankAfter)
+		end)
+
+		it("stores the rank after the end", function()
+			Session.OnEnterBattleground(store, enter({ rank = reading(1410, 8160) }))
+			Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000, rank = reading(1600, 8350) })
+			assert.are.same(
+				{ level = 6, earned = 1600, total = 8350, weekMaxLevel = 11, weekCapTotal = 16600 },
+				store.matches[1].rankAfter
+			)
+		end)
+
+		describe("UpdateLastRank", function()
+			before_each(function()
+				Session.OnEnterBattleground(store, enter({ rank = reading(1410, 8160) }))
+				Session.OnMatchEnd(store, { winnerRaw = 0, now = 2000, rank = reading(1500, 8250) })
+			end)
+
+			it("replaces the rank after the end within the window", function()
+				local action, match = Session.UpdateLastRank(store, reading(1600, 8350), 2010, 60)
+				assert.are.equal("updated", action)
+				assert.are.equal(store.matches[1], match)
+				assert.are.equal(8350, match.rankAfter.total)
+			end)
+
+			it("changes nothing for the same reading, outside the window or without a reading", function()
+				assert.is_nil(Session.UpdateLastRank(store, reading(1500, 8250), 2010, 60))
+				assert.is_nil(Session.UpdateLastRank(store, reading(1600, 8350), 2061, 60))
+				assert.is_nil(Session.UpdateLastRank(store, reading(1600, 8350), 1999, 60))
+				assert.is_nil(Session.UpdateLastRank(store, nil, 2010, 60))
+				assert.is_nil(Session.UpdateLastRank(store, reading(1600, 8350), nil, 60))
+				assert.is_nil(Session.UpdateLastRank({}, reading(1600, 8350), 2010, 60))
+				assert.are.equal(8250, store.matches[1].rankAfter.total)
+			end)
+
+			it("gives a match left early its rank after the end", function()
+				Session.OnEnterBattleground(store, enter({ now = 3000, rank = reading(1500, 8250) }))
+				Session.OnQueueSlotGone(store, { now = 3100 })
+				assert.is_nil(store.matches[2].rankAfter)
+				assert.are.equal("updated", Session.UpdateLastRank(store, reading(1520, 8270), 3105, 60))
+				assert.are.equal(8270, store.matches[2].rankAfter.total)
+			end)
+
+			it("survives a /reload", function()
+				store = reload(store)
+				assert.are.equal("updated", Session.UpdateLastRank(store, reading(1600, 8350), 2010, 60))
 			end)
 		end)
 	end)

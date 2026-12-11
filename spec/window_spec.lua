@@ -8,6 +8,7 @@ describe("Window", function()
 		"Logic/Stats.lua",
 		"Logic/TurnInStats.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",
@@ -262,10 +263,11 @@ describe("Window", function()
 			assert.is_false(tab("History").active:IsShown())
 		end)
 
-		it("lays out the five tab buttons inside the window's width", function()
+		it("lays out the six tab buttons inside the window's width", function()
 			start(store({}))
-			assert.are.same({ "summary", "history", "charts", "trends", "goals" }, Window.TABS)
+			assert.are.same({ "summary", "history", "charts", "trends", "goals", "rank" }, Window.TABS)
 			assert.are.equal("Trends", Window.LABELS.trends)
+			assert.are.equal("Rank", Window.LABELS.rank)
 			assert.are.equal("Goals", Window.LABELS.goals)
 			-- The Export button sits at the right end of the same row.
 			local right = Window.PADDING + #Window.TABS * Window.TAB_WIDTH

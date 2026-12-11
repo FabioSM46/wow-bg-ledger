@@ -25,6 +25,7 @@ read_globals = {
   "C_Container",
   "C_CurrencyInfo",
   "C_Item",
+  "C_MajorFactions",
   "C_PvP",
   "C_Reputation",
   "C_Timer",

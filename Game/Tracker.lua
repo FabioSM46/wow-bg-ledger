@@ -10,13 +10,16 @@
 --   UPDATE_BATTLEFIELD_STATUS   the queue slots changed: entering, the end, leaving
 --   UPDATE_BATTLEFIELD_SCORE    the scoreboard arrived: the end and the own row
 --   CURRENCY_DISPLAY_UPDATE     honor changed: the honor after a match that just ended
---   UPDATE_FACTION              reputation changed: the gain of a match that just ended
+--   UPDATE_FACTION              reputation changed: the gain of a match that just ended, and
+--                               the rank after it (the rank is a renown)
 --   QUEST_COMPLETE              a quest turn-in window opened: stops settling the last match
 -- Without CURRENCY_DISPLAY_UPDATE or UPDATE_FACTION the honor and the reputation are still
 -- read at the end, on leaving and by a one-shot timer after each recorded match.
 --
 -- The reputation of the battleground's faction (Logic/Reputation.lua) is read on entering
--- and after the end, and the match records the gain (issue #78).
+-- and after the end, and the match records the gain (issue #78). The Season PvP rank
+-- (Logic/Rank.lua) is read at the same moments and recorded as rankBefore and rankAfter
+-- (issue #113).
 --
 -- Values not yet verified in the WoW Forever client (issue #3, /bgl debug) follow the
 -- provisional rules: a draw is any winner other than 0/1 (Logic/Result.lua), the instance
@@ -33,6 +36,7 @@ local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Game/Tr
 local Debug = assert(ns.Debug, "Game/Debug.lua must be loaded before Game/Tracker.lua")
 local Scoreboard = assert(ns.Scoreboard, "Logic/Scoreboard.lua must be loaded before Game/Tracker.lua")
 local Reputation = assert(ns.Reputation, "Logic/Reputation.lua must be loaded before Game/Tracker.lua")
+local Rank = assert(ns.Rank, "Logic/Rank.lua must be loaded before Game/Tracker.lua")
 
 -- Seconds after the end of a match during which a new honor total is that match's
 -- honorAfter (the end-of-match bonus can arrive a little after the winner). Kept short:
@@ -48,6 +52,12 @@ Tracker.SCORE_WAIT = 5
 -- arrives with the end, while the same faction also moves outside matches (mark turn-ins,
 -- quests), which must not be counted in the match. It covers the HONOR_SETTLE timer.
 Tracker.REPUTATION_WINDOW = 15
+
+-- Seconds after the end of a match during which a new reading of the PvP rank replaces the
+-- match's rankAfter: the same as HONOR_WINDOW, since rank points come with the match's
+-- honor. A quest turn-in inside it (rank points from Gadgetzan tasks) stops it through
+-- Tracker.StopSettling, like the honor.
+Tracker.RANK_WINDOW = Tracker.HONOR_WINDOW
 
 -- Seconds after a recorded match when the honor is read once more: the fallback for a
 -- client without CURRENCY_DISPLAY_UPDATE.
@@ -286,6 +296,49 @@ local function reputationValues(map, faction)
 	return { [id] = reading.value }
 end
 
+-- The player's Season PvP rank as the game reports it, a Rank.Reading:
+--   { level, earned, threshold, total, weekMaxLevel, maxLevel, weekCapTotal }
+-- or nil when the client has no C_MajorFactions or no progress for the rank's faction.
+-- Reads C_MajorFactions.GetMajorFactionProgressionInfo(Rank.FACTION_ID) and the totals of
+-- the current level and of the week's maximum level through
+-- GetTotalReputationForRenownLevel (verified on WoW Forever, issue #113); a total the game
+-- does not report stays nil.
+function Tracker.ReadRank()
+	local api = C_MajorFactions
+	if type(api) ~= "table" then
+		return nil
+	end
+	local progress = safe(api.GetMajorFactionProgressionInfo, Rank.FACTION_ID)
+	if type(progress) ~= "table" then
+		return nil
+	end
+	local levelTotal, weekCapTotal
+	local level, weekMax = number(progress.renownLevel), number(progress.currentWeekProgressiveMaxLevel)
+	if level ~= nil then
+		levelTotal = number(safe(api.GetTotalReputationForRenownLevel, Rank.FACTION_ID, level))
+	end
+	if weekMax ~= nil then
+		weekCapTotal = number(safe(api.GetTotalReputationForRenownLevel, Rank.FACTION_ID, weekMax))
+	end
+	return Rank.Reading(progress, levelTotal, weekCapTotal)
+end
+
+-- The season total of rank points needed to reach level, as the game reports it
+-- (C_MajorFactions.GetTotalReputationForRenownLevel), or nil. The Rank tab reads the total
+-- of the rank goal with it (issue #114).
+function Tracker.ReadRankTotal(level)
+	level = number(level)
+	local api = C_MajorFactions
+	if level == nil or type(api) ~= "table" then
+		return nil
+	end
+	local total = number(safe(api.GetTotalReputationForRenownLevel, Rank.FACTION_ID, level))
+	if total == nil or total < 0 then
+		return nil
+	end
+	return total
+end
+
 -- Reads scoreboard row i through C_PvP.GetScoreInfo (modern clients): a table with name,
 -- guid and the columns, honorGained included (unverified on WoW Forever: a missing field
 -- stays nil), or nil.
@@ -420,6 +473,11 @@ local function describe(match)
 		local gain = type(match.reputation) == "table" and match.reputation[id] or nil
 		parts[#parts + 1] = "reputation " .. tostring(id) .. " " .. tostring(gain)
 	end
+	local rankBefore = type(match.rankBefore) == "table" and match.rankBefore.total or nil
+	local rankAfter = type(match.rankAfter) == "table" and match.rankAfter.total or nil
+	if rankBefore ~= nil or rankAfter ~= nil then
+		parts[#parts + 1] = "rank " .. tostring(rankBefore) .. " -> " .. tostring(rankAfter)
+	end
 	return table.concat(parts, ", ")
 end
 
@@ -448,7 +506,18 @@ local function settleReputation(store)
 	end
 end
 
--- Reads the honor and the reputation after the end of the last recorded match.
+local function settleRank(store)
+	local last = store.matches[#store.matches]
+	if type(last) ~= "table" or last == stopped then
+		return
+	end
+	local outcome, match = Session.UpdateLastRank(store, Tracker.ReadRank(), now(), Tracker.RANK_WINDOW)
+	if outcome ~= nil then
+		changed(outcome, match)
+	end
+end
+
+-- Reads the honor, the reputation and the rank after the end of the last recorded match.
 local function settleHonor(store)
 	if stopped ~= nil and store.matches[#store.matches] == stopped then
 		return
@@ -459,6 +528,7 @@ local function settleHonor(store)
 		changed(outcome, match)
 	end
 	settleReputation(store)
+	settleRank(store)
 end
 
 -- Closes the honor and reputation windows of the last recorded match (issue #69). A mark
@@ -548,6 +618,7 @@ local function enter(store)
 		honor = Tracker.ReadHonor(),
 		ended = winner() ~= nil,
 		reputation = reputationValues(map, faction),
+		rank = Tracker.ReadRank(),
 	})
 	if previous ~= nil then
 		log("closed " .. describe(previous))
@@ -609,6 +680,7 @@ local function finish(store, force, elsewhere)
 		honor = Tracker.ReadHonor(),
 		score = score,
 		reputation = reputationValues(open.map, open.faction),
+		rank = Tracker.ReadRank(),
 	})
 	if outcome == nil then
 		-- Unclassifiable (an unknown faction): kept open, retried on the next event.
@@ -698,6 +770,7 @@ ns.On("UPDATE_FACTION", function()
 	local store = charStore()
 	if store ~= nil and store.open == nil then
 		settleReputation(store)
+		settleRank(store)
 	end
 end)
 

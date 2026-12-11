@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: BG Ledger
 ## Notes: A permanent record of your battlegrounds: results, honor, marks and statistics.
-## Version: 0.6.0
+## Version: 0.7.0
 ## SavedVariables: BGLedgerDB
 
 # Load order: the dispatcher first (every later file registers through ns.On),
@@ -17,6 +17,7 @@ Logic\Trends.lua
 Logic\Records.lua
 Logic\Form.lua
 Logic\TurnInStats.lua
+Logic\Rank.lua
 Logic\Projection.lua
 Logic\Query.lua
 Logic\ChartData.lua
@@ -45,5 +46,6 @@ Views\Summary.lua
 Views\ChartsTab.lua
 Views\TrendsTab.lua
 Views\GoalsTab.lua
+Views\RankTab.lua
 Views\ExportDialog.lua
 Views\MinimapButton.lua

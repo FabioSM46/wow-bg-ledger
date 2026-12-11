@@ -14,12 +14,12 @@ ns.Schema = Schema
 -- Logic/Result.lua owns the marks defaults (D3); BGLedger.toc loads it before this file.
 local Result = assert(ns.Result, "Logic/Result.lua must be loaded before Logic/Schema.lua")
 
-Schema.VERSION = 7
+Schema.VERSION = 8
 
 -- The tabs of the window (issue #20), in display order. The first one is the default.
 -- Adding or reordering tabs needs no migration: a saved tab keeps its key, and one that is
 -- not in this list reads as the first.
-Schema.VALID_TABS = { "summary", "history", "charts", "trends", "goals" }
+Schema.VALID_TABS = { "summary", "history", "charts", "trends", "goals", "rank" }
 
 -- Where the window sits and which tab it shows. Returns a new table on every call.
 local function windowDefaults()
@@ -45,6 +45,10 @@ Schema.STANDINGS = { "hated", "hostile", "unfriendly", "neutral", "friendly", "h
 Schema.DEFAULT_HONOR_TARGET = 25000
 Schema.DEFAULT_STANDING = "exalted"
 
+-- The highest Season PvP rank (maxLevel of the rank's renown on WoW Forever, issue #113):
+-- the bound of settings.goals.rankTarget.
+Schema.MAX_RANK = 14
+
 -- Returns a new table on every call. faction is absent: nil means "the battleground faction
 -- of the player's side with the most recorded reputation, else Alterac Valley's"
 -- (Reputation.DefaultFaction).
@@ -54,16 +58,17 @@ end
 
 -- One account-wide store, matches kept per character (D9).
 --
--- v7:
+-- v8:
 --   {
---     schemaVersion = 7,
+--     schemaVersion = 8,
 --     settings = {
 --       marks = { win = 3, draw = 1, loss = 1, left = 0 },   -- D3, Result.DEFAULT_MARKS
 --       winrateCountsDrawsAndLeaves = true,                  -- D5
 --       debug = false,
 --       window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, tab = "history" },
 --       minimap = { angle = 225, hidden = false },           -- D12
---       goals = { honorTarget = 25000, faction = nil, standing = "exalted" }, -- issue #80
+--       goals = { honorTarget = 25000, faction = nil, standing = "exalted",  -- issue #80
+--                 rankTarget = nil },                                       -- issue #114
 --     },
 --     chars = { ["Name-Realm"] = { matches = {}, open = nil, turnins = {} } },
 --   }
@@ -77,6 +82,13 @@ end
 -- turn-ins, oldest first, each the record Logic/TurnIns.lua builds:
 --   { at, questId, marks = { [itemId] = n }, honor, reputation = { [factionId] = n } }
 --
+-- settings.goals.rankTarget (issue #114) is optional and nil by default (the next rank), so
+-- it came with v8 and needs no step of its own.
+--
+-- A match record since v8 may also carry rankBefore and rankAfter, the Season PvP rank on
+-- entering and after the end (Logic/Rank.lua, issue #113).
+--
+-- v7: the same as v8; its match records have no rankBefore and no rankAfter.
 -- v6: the same as v7 without turnins.
 -- v5: the same as v6 without settings.goals.
 -- v4: the same as v5; its match records have no reputationBefore and no reputation.
@@ -177,6 +189,11 @@ Schema.migrations = {
 			end
 		end
 	end,
+	-- 7 -> 8: match records may carry rankBefore and rankAfter from now on (issue #113).
+	-- No rank is invented for the past: every match, open match, turn-in and setting stays
+	-- exactly as it was; only the version moves, so a build older than this one reports the
+	-- store as newer and leaves it untouched.
+	[8] = function() end,
 }
 
 -- Brings a saved store up to Schema.VERSION.
@@ -332,6 +349,8 @@ end
 --   faction      a positive whole faction ID, or nil (automatic, Reputation.DefaultFaction)
 --   standing     a name of Schema.STANDINGS, stored in lower case; anything else becomes
 --                Schema.DEFAULT_STANDING
+--   rankTarget   the Season PvP rank to reach (issue #114): a whole number from 1 to
+--                Schema.MAX_RANK, or nil (the next rank); anything else becomes nil
 -- Returns nil when db is not a table.
 function Schema.GoalSettings(db, maxHonor)
 	if type(db) ~= "table" then
@@ -365,6 +384,11 @@ function Schema.GoalSettings(db, maxHonor)
 
 	local standing = Schema.StandingId(goals.standing)
 	goals.standing = standing and Schema.STANDINGS[standing] or Schema.DEFAULT_STANDING
+
+	local rank = goals.rankTarget
+	if not finiteNumber(rank) or rank < 1 or rank > Schema.MAX_RANK or rank ~= math.floor(rank) then
+		goals.rankTarget = nil
+	end
 	return goals
 end
 

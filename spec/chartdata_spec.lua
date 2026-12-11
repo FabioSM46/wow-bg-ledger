@@ -266,4 +266,76 @@ describe("ChartData", function()
 			assert.are.same({ "11-30", "Honor: no data" }, ChartData.PointTooltip("11-30", "Honor", math.huge))
 		end)
 	end)
+
+	describe("RankPerMap", function()
+		local rows = {
+			{ map = "Arathi Basin", matches = 3, capped = 1, counted = 2, points = 600, perMatch = 300, perHour = 900 },
+			{ map = "Warsong Gulch", matches = 1, capped = 0, counted = 1, points = 50, perMatch = 50 },
+		}
+
+		it("draws one bar per map with the rank points per hour and the numbers on hover", function()
+			local bars = ChartData.RankPerMap(rows)
+			assert.are.equal(2, #bars)
+			assert.are.same({
+				label = "Arathi Basin",
+				value = 900,
+				tooltip = {
+					"Arathi Basin",
+					"Matches counted: 2 (1 at the week's cap left out)",
+					"Rank points: 600",
+					"Per match: 300",
+					"Per hour: 900",
+				},
+			}, bars[1])
+			assert.is_nil(bars[2].value)
+			assert.are.equal("Per hour: -", bars[2].tooltip[5])
+			assert.are.equal("Matches counted: 1", bars[2].tooltip[2])
+			-- A row without the counts reads zero, never raises.
+			assert.are.equal("Matches counted: 0", ChartData.RankPerMap({ { map = "x" } })[1].tooltip[2])
+		end)
+
+		it("skips malformed rows", function()
+			assert.are.same({}, ChartData.RankPerMap({ "x", { map = 5 } }))
+			assert.are.same({}, ChartData.RankPerMap(nil))
+		end)
+	end)
+
+	describe("RankProgress", function()
+		local progress = {
+			{ at = 1000, map = "Arathi Basin", total = 8350, level = 6, cap = 16600, points = 190, levelUp = false },
+			{ at = 2000, map = "Warsong Gulch", total = 8450, level = 7, points = 100, levelUp = true },
+		}
+
+		it("gives the total line and the week's cap line, labelled by date", function()
+			local series = ChartData.RankProgress(progress, function(ts)
+				return { year = 2026, month = 12, day = ts / 1000 }
+			end)
+			assert.are.equal("rankTotal", series[1].key)
+			assert.are.equal("accent", series[1].color)
+			assert.are.same({
+				x = 1,
+				y = 8350,
+				label = "12-01",
+				tooltip = {
+					"12-01 Arathi Basin",
+					"Total rank points: 8350",
+					"This match: +190",
+					"Rank 6",
+					"Week's cap: 16600",
+				},
+			}, series[1].points[1])
+			assert.are.equal("Rank 7 (rank up)", series[1].points[2].tooltip[4])
+			assert.are.equal("rankCap", series[2].key)
+			assert.are.equal(16600, series[2].points[1].y)
+			assert.is_nil(series[2].points[2].y)
+			assert.are.same({ "12-02 Warsong Gulch", "Week's cap: no data" }, series[2].points[2].tooltip)
+		end)
+
+		it("numbers the points without a calendar", function()
+			local series = ChartData.RankProgress(progress)
+			assert.are.equal("1", series[1].points[1].label)
+			assert.are.equal("2 Warsong Gulch", series[1].points[2].tooltip[1])
+			assert.are.same({}, ChartData.RankProgress(nil)[1].points)
+		end)
+	end)
 end)

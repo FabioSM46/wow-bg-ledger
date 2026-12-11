@@ -8,7 +8,8 @@
 --
 --   /bgl debug        toggles settings.debug; while on, every event below prints a line
 --   /bgl debug dump   prints a one-shot snapshot of the values, the scoreboard, honor, the
---                     battleground marks in the bags and the battleground reputations
+--                     Season PvP rank, the battleground marks in the bags and the
+--                     battleground reputations
 --
 -- Every API is read through call(): a function the client lacks prints "n/a", one that
 -- raises prints "error", and nothing here can raise a Lua error into the game.
@@ -373,6 +374,38 @@ local function dumpHonor()
 	out("honor: GetPVPLifetimeStats " .. show(GetPVPLifetimeStats))
 end
 
+-- The Season PvP rank (issue #113): the raw renown progress of the rank's faction, then the
+-- reading the tracker records (Tracker.ReadRank), with the totals it derives.
+local function dumpRank()
+	local id = ns.Rank and ns.Rank.FACTION_ID or 2800
+	local api = type(C_MajorFactions) == "table" and C_MajorFactions or nil
+	local progressInfo = api and api.GetMajorFactionProgressionInfo or nil
+	local totalFor = api and api.GetTotalReputationForRenownLevel or nil
+	out(string.format("rank: C_MajorFactions.GetMajorFactionProgressionInfo(%d) %s", id, show(progressInfo, id)))
+	local tracker = ns.Tracker
+	local reading = tracker and tracker.ReadRank and tracker.ReadRank() or nil
+	if type(reading) ~= "table" then
+		out(
+			"rank: no reading (GetTotalReputationForRenownLevel "
+				.. (type(totalFor) == "function" and "present" or "n/a")
+				.. ")"
+		)
+		return
+	end
+	out(
+		string.format(
+			"rank: level=%s earned=%s threshold=%s total=%s weekMax=%s weekCapTotal=%s max=%s",
+			format(reading.level),
+			format(reading.earned),
+			format(reading.threshold),
+			format(reading.total),
+			format(reading.weekMaxLevel),
+			format(reading.weekCapTotal),
+			format(reading.maxLevel)
+		)
+	)
+end
+
 -- The container API: C_Container on modern clients, the legacy globals otherwise.
 -- Returns its label, the slot counter and a reader of (itemID, link) for a slot.
 local function containerApi()
@@ -586,6 +619,7 @@ function Debug.Dump()
 	out("character: key " .. format(key) .. " (realm source: " .. tostring(source) .. ")")
 	dumpScoreboard()
 	dumpHonor()
+	dumpRank()
 	dumpMarks()
 	dumpFactions()
 	dumpCreateLine()

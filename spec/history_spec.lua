@@ -9,6 +9,7 @@ describe("History", function()
 		"Logic/Stats.lua",
 		"Logic/Query.lua",
 		"Logic/Reputation.lua",
+		"Logic/Rank.lua",
 		"Logic/Session.lua",
 		"Logic/Schema.lua",
 		"Logic/Account.lua",

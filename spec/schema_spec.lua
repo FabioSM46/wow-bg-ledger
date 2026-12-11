@@ -149,18 +149,18 @@ describe("Schema", function()
 		return db
 	end
 
-	it("is at version 7", function()
-		assert.are.equal(7, Schema.VERSION)
+	it("is at version 8", function()
+		assert.are.equal(8, Schema.VERSION)
 	end)
 
 	it("lists the window tabs in display order", function()
-		assert.are.same({ "summary", "history", "charts", "trends", "goals" }, Schema.VALID_TABS)
+		assert.are.same({ "summary", "history", "charts", "trends", "goals", "rank" }, Schema.VALID_TABS)
 	end)
 
 	describe("Defaults", function()
-		it("returns the v7 shape", function()
+		it("returns the v8 shape", function()
 			assert.are.same({
-				schemaVersion = 7,
+				schemaVersion = 8,
 				settings = {
 					marks = { win = 3, draw = 1, loss = 1, left = 0 },
 					winrateCountsDrawsAndLeaves = true,
@@ -229,12 +229,12 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(7, db.schemaVersion)
+				assert.are.equal(8, db.schemaVersion)
 				assert.are.same(WINDOW_DEFAULTS, db.settings.window)
 
 				-- Every field but the new ones and the version is deeply equal to the v1 store.
 				local expected = v1Store()
-				expected.schemaVersion = 7
+				expected.schemaVersion = 8
 				withTurnIns(expected.chars)
 				expected.settings.goals = GOALS_DEFAULTS
 				expected.settings.window = WINDOW_DEFAULTS
@@ -291,12 +291,12 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(7, db.schemaVersion)
+				assert.are.equal(8, db.schemaVersion)
 
 				-- Everything but the version and the v4 minimap setting is deeply equal to the
 				-- v2 store.
 				local expected = v2StoreWithHistory()
-				expected.schemaVersion = 7
+				expected.schemaVersion = 8
 				withTurnIns(expected.chars)
 				expected.settings.goals = GOALS_DEFAULTS
 				expected.settings.minimap = MINIMAP_DEFAULTS
@@ -386,12 +386,12 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(7, db.schemaVersion)
+				assert.are.equal(8, db.schemaVersion)
 				assert.are.same(MINIMAP_DEFAULTS, db.settings.minimap)
 
 				-- Everything but the version and the new field is deeply equal to the v3 store.
 				local expected = v3Store()
-				expected.schemaVersion = 7
+				expected.schemaVersion = 8
 				withTurnIns(expected.chars)
 				expected.settings.goals = GOALS_DEFAULTS
 				expected.settings.minimap = MINIMAP_DEFAULTS
@@ -500,10 +500,10 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(7, db.schemaVersion)
+				assert.are.equal(8, db.schemaVersion)
 
 				local expected = v4Store()
-				expected.schemaVersion = 7
+				expected.schemaVersion = 8
 				withTurnIns(expected.chars)
 				expected.settings.goals = GOALS_DEFAULTS
 				assert.are.same(expected, db)
@@ -592,13 +592,13 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(7, db.schemaVersion)
+				assert.are.equal(8, db.schemaVersion)
 				assert.are.same(GOALS_DEFAULTS, db.settings.goals)
 				assert.is_nil(db.settings.goals.faction)
 
 				-- Everything but the version and the new field is deeply equal to the v5 store.
 				local expected = v5Store()
-				expected.schemaVersion = 7
+				expected.schemaVersion = 8
 				withTurnIns(expected.chars)
 				expected.settings.goals = GOALS_DEFAULTS
 				assert.are.same(expected, db)
@@ -677,7 +677,7 @@ describe("Schema", function()
 				local db, problem = Schema.Migrate(saved)
 				assert.is_nil(problem)
 				assert.are.equal(saved, db)
-				assert.are.equal(7, db.schemaVersion)
+				assert.are.equal(8, db.schemaVersion)
 				for key in pairs(matchesBefore) do
 					assert.are.same({}, db.chars[key].turnins)
 				end
@@ -685,7 +685,7 @@ describe("Schema", function()
 
 				-- Everything but the version and the new arrays is deeply equal to the v6 store.
 				local expected = v6Store()
-				expected.schemaVersion = 7
+				expected.schemaVersion = 8
 				withTurnIns(expected.chars)
 				assert.are.same(expected, db)
 				assert.are.same(v6Store().settings, db.settings)
@@ -727,9 +727,42 @@ describe("Schema", function()
 			end)
 		end)
 
-		it("leaves a v7 store identical", function()
+		it("moves a v7 store to v8 and keeps every match, turn-in and setting byte for byte", function()
 			local saved = v2StoreWithHistory()
 			saved.schemaVersion = 7
+			saved.chars["Rexxar"].matches[1].score.honorGained = 350
+			saved.chars["Rexxar"].matches[1].reputationBefore = { [889] = 4200 }
+			saved.chars["Rexxar"].matches[1].reputation = { [889] = 35 }
+			saved.chars["Rexxar"].turnins = {
+				{ at = 1767300000, questId = 8371, marks = { [20560] = 3 }, honor = 75, reputation = { [729] = 106 } },
+			}
+			withTurnIns(saved.chars)
+			saved.settings.minimap = { angle = 12.5, hidden = true }
+			saved.settings.goals = { honorTarget = 10000, faction = 889, standing = "revered" }
+			local matches, turnins, settings =
+				saved.chars["Rexxar"].matches, saved.chars["Rexxar"].turnins, saved.settings
+			local expected = helper.copy(saved)
+			expected.schemaVersion = 8
+			local db, problem = Schema.Migrate(saved)
+			assert.is_nil(problem)
+			assert.are.equal(saved, db)
+			assert.are.same(expected, db)
+			assert.are.equal(matches, db.chars["Rexxar"].matches)
+			assert.are.equal(turnins, db.chars["Rexxar"].turnins)
+			assert.are.equal(settings, db.settings)
+			-- No rank is invented for a match recorded before v8.
+			for _, match in ipairs(db.chars["Rexxar"].matches) do
+				assert.is_nil(match.rankBefore)
+				assert.is_nil(match.rankAfter)
+			end
+		end)
+
+		it("leaves a v8 store identical", function()
+			local saved = v2StoreWithHistory()
+			saved.schemaVersion = 8
+			saved.chars["Rexxar"].matches[1].rankBefore = { level = 6, earned = 1410, total = 8160 }
+			saved.chars["Rexxar"].matches[1].rankAfter =
+				{ level = 6, earned = 1500, total = 8250, weekMaxLevel = 11, weekCapTotal = 16600 }
 			saved.chars["Rexxar"].matches[1].score.honorGained = 350
 			saved.chars["Rexxar"].matches[1].reputationBefore = { [889] = 4200 }
 			saved.chars["Rexxar"].matches[1].reputation = { [889] = 35 }
@@ -814,27 +847,27 @@ describe("Schema", function()
 		it("runs every step of the chain from the stored version", function()
 			assert.are.equal(Schema.VERSION, #Schema.migrations)
 			local ran = {}
-			Schema.VERSION = 9
-			Schema.migrations[8] = function(db)
-				ran[#ran + 1] = 8
-				assert.are.equal(7, db.schemaVersion)
+			Schema.VERSION = 10
+			Schema.migrations[9] = function(db)
+				ran[#ran + 1] = 9
+				assert.are.equal(8, db.schemaVersion)
 				assert.is_table(db.settings.goals)
 				assert.is_table(db.settings.window)
 				assert.is_table(db.settings.minimap)
 				for _, char in pairs(db.chars) do
 					assert.is_table(char.turnins)
 				end
-				db.eight = true
+				db.nine = true
 			end
-			Schema.migrations[9] = function(db)
-				ran[#ran + 1] = 9
-				assert.are.equal(8, db.schemaVersion)
+			Schema.migrations[10] = function(db)
+				ran[#ran + 1] = 10
+				assert.are.equal(9, db.schemaVersion)
 			end
 			local db, problem = Schema.Migrate(v1Store())
 			assert.is_nil(problem)
-			assert.are.same({ 8, 9 }, ran)
-			assert.are.equal(9, db.schemaVersion)
-			assert.is_true(db.eight)
+			assert.are.same({ 9, 10 }, ran)
+			assert.are.equal(10, db.schemaVersion)
+			assert.is_true(db.nine)
 			assert.are.same(withTurnIns(v1Store().chars), db.chars)
 		end)
 	end)
@@ -1002,6 +1035,18 @@ describe("Schema", function()
 	end)
 
 	describe("GoalSettings", function()
+		it("keeps a PvP rank goal from 1 to 14 and clears anything else", function()
+			assert.are.equal(14, Schema.MAX_RANK)
+			for _, value in ipairs({ 1, 8, 14 }) do
+				local db = { settings = { goals = { rankTarget = value } } }
+				assert.are.equal(value, Schema.GoalSettings(db).rankTarget)
+			end
+			for _, value in ipairs({ 0, 15, 7.5, -1, "8", 0 / 0, math.huge, true }) do
+				local db = { settings = { goals = { rankTarget = value } } }
+				assert.is_nil(Schema.GoalSettings(db).rankTarget)
+			end
+		end)
+
 		it("returns the stored goals table", function()
 			local db = Schema.Migrate(v2Store())
 			db.settings.goals.faction = 729

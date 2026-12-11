@@ -176,3 +176,82 @@ function ChartData.PointTooltip(title, name, value, ratio)
 	end
 	return { tostring(title), tostring(name) .. ": " .. text }
 end
+
+-- Rank points (issue #114) ----------------------------------------------------------------
+
+-- A rate as text: a whole number, or "-" when there is none.
+local function rate(value)
+	if not isNumber(value) then
+		return "-"
+	end
+	return string.format("%d", math.floor(value + 0.5))
+end
+
+-- The tooltip lines of one Rank.ByMap row.
+local function rankTooltip(row)
+	-- points, perMatch and perHour cover the counted matches only: the capped ones are named
+	-- next to the count, so the divisor is on screen.
+	local counted = "Matches counted: " .. exact(count(row, "counted"))
+	if count(row, "capped") > 0 then
+		counted = counted .. " (" .. exact(count(row, "capped")) .. " at the week's cap left out)"
+	end
+	return {
+		row.map,
+		counted,
+		"Rank points: " .. exact(count(row, "points")),
+		"Per match: " .. rate(row.perMatch),
+		"Per hour: " .. rate(row.perHour),
+	}
+end
+
+-- One bar per Rank.ByMap row: the rank points per hour (nil, drawn as "no data", for a map
+-- without a timed match), in the rows' order. Returns { { label, value, tooltip } }.
+function ChartData.RankPerMap(rows)
+	local bars = {}
+	for _, row in ipairs(type(rows) == "table" and rows or {}) do
+		if type(row) == "table" and type(row.map) == "string" then
+			local value = isNumber(row.perHour) and row.perHour or nil
+			bars[#bars + 1] = { label = row.map, value = value, tooltip = rankTooltip(row) }
+		end
+	end
+	return bars
+end
+
+-- The line chart of the season total over Rank.Progress points: two series for Charts.Line,
+-- the total ("Total rank points", accent) and the week's cap at each match ("Week's cap",
+-- muted; nil where the match did not record it). dateOf(ts) = date("*t", ts) labels the
+-- points "MM-DD"; without it they are numbered. A point's tooltip names the match's map,
+-- the total, the points it gave and a level up.
+function ChartData.RankProgress(progress, dateOf)
+	local totals, caps = {}, {}
+	for i, point in ipairs(type(progress) == "table" and progress or {}) do
+		local label = tostring(i)
+		if type(dateOf) == "function" then
+			local ok, t = pcall(dateOf, point.at)
+			if ok and type(t) == "table" and isNumber(t.month) and isNumber(t.day) then
+				label = string.format("%02d-%02d", t.month, t.day)
+			end
+		end
+		local title = label .. (type(point.map) == "string" and (" " .. point.map) or "")
+		local tip = { title, "Total rank points: " .. exact(point.total) }
+		if isNumber(point.points) then
+			tip[#tip + 1] = "This match: +" .. exact(point.points)
+		end
+		if isNumber(point.level) then
+			tip[#tip + 1] = "Rank " .. exact(point.level) .. (point.levelUp and " (rank up)" or "")
+		end
+		if isNumber(point.cap) then
+			tip[#tip + 1] = "Week's cap: " .. exact(point.cap)
+		end
+		totals[i] = { x = i, y = point.total, tooltip = tip, label = label }
+		caps[i] = {
+			x = i,
+			y = isNumber(point.cap) and point.cap or nil,
+			tooltip = ChartData.PointTooltip(title, "Week's cap", point.cap),
+		}
+	end
+	return {
+		{ key = "rankTotal", color = "accent", points = totals },
+		{ key = "rankCap", color = "muted", points = caps },
+	}
+end
