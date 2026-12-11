@@ -187,7 +187,7 @@ WoW has no built-in chart widget, so the addon draws its own:
   with pace and estimate stopped at the weekly cap, rank points per battleground (per match
   and per hour) and the season total over time
 - [x] Checked in the game client: the Rank tab opens and `/bgl debug dump` reads the rank
-- [ ] Checked in the game client: a battleground recorded with the rank before and after
+- [x] Checked in the game client: a battleground recorded with the rank before and after
 
 ## v0.7.1 — Secret scoreboard values
 
