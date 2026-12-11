@@ -217,9 +217,6 @@ function ChartData.RankPerMap(rows)
 	return bars
 end
 
--- The tooltip lines of one Rank.ByMap row for the table (the same numbers as the bar).
-ChartData.RankTooltip = rankTooltip
-
 -- The line chart of the season total over Rank.Progress points: two series for Charts.Line,
 -- the total ("Total rank points", accent) and the week's cap at each match ("Week's cap",
 -- muted; nil where the match did not record it). dateOf(ts) = date("*t", ts) labels the
