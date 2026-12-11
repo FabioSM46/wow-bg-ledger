@@ -15,8 +15,9 @@
 --   bottom   one chart at a time, picked from joined buttons: rank points per hour by
 --            battleground (bars), or the season total over time with the week's cap (line)
 --
--- The pace and the table follow the window's scope; the current rank and the progress line
--- are always the current character's (a total of several characters means nothing). The
+-- The table and the per-hour chart follow the window's scope; the current rank, the goal's
+-- pace and the progress line are always the current character's (rank points belong to one
+-- character, and a total of several characters means nothing). The
 -- tab reads ctx.matches (ownMatches) and does not follow the filter bar (filters = false).
 -- The window shell handles unusable saved data, no match yet and the match in progress.
 local _, ns = ...
@@ -241,7 +242,7 @@ end
 local function tableRow(row)
 	local values = {
 		whole(row.matches),
-		row.capped > 0 and whole(row.capped) or "",
+		(isNumber(row.capped) and row.capped > 0) and whole(row.capped) or "",
 		whole(row.points),
 		whole(row.perMatch),
 		whole(row.perHour),
@@ -254,8 +255,8 @@ local function tableRow(row)
 end
 
 -- What the tab shows. Pure. input = {
---   matches      the matches of the window's scope (ctx.matches): the pace and the table
---   charMatches  the current character's matches: the progress line
+--   matches      the matches of the window's scope (ctx.matches): the table and the bars
+--   charMatches  the current character's matches: the goal's pace and the progress line
 --   reading      Tracker.ReadRank(), or nil
 --   totalOf      function(level) -> the season total of a level (Tracker.ReadRankTotal),
 --                handed to Rank.Goal, which reads the total of the level it resolves
@@ -275,12 +276,14 @@ function RankTab.Data(input)
 	local goal = Rank.Goal(input.reading, goals.rankTarget, input.totalOf)
 	local data = {
 		rank = rankPanel(input.reading),
+		-- Rank points belong to one character: the goal's pace reads the current
+		-- character's matches whatever the window's scope.
 		goal = goalPanel({
-			matches = input.matches,
+			matches = input.charMatches,
 			goals = goals,
 			now = input.now,
 			dateOf = input.dateOf,
-			scope = input.scope,
+			scope = "character",
 		}, goal),
 		target = goal,
 	}

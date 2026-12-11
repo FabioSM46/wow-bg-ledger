@@ -240,7 +240,7 @@ describe("RankTab", function()
 			assert.are.equal("The game reports no total for this rank.", RankTab.Data(unknown).goal.message)
 			assert.are.equal(
 				"Not enough data for a pace: 2 of 3 matches with rank points.",
-				RankTab.Data(input({ matches = { fixture()[1], fixture()[2] } })).goal.message
+				RankTab.Data(input({ charMatches = { fixture()[1], fixture()[2] } })).goal.message
 			)
 			local noRank = input()
 			noRank.reading = nil
@@ -252,11 +252,28 @@ describe("RankTab", function()
 		it("leaves capped matches out of the pace and says so", function()
 			local list = fixture()
 			list[#list + 1] = match(0.5, "Arathi Basin", 16500, 100)
-			local data = RankTab.Data(input({ matches = list }))
+			local data = RankTab.Data(input({ charMatches = list }))
 			assert.are.equal(
 				"Pace of this character: the last 20 matches (7 with rank points, 1 at the cap left out).",
 				data.goal.notes[1]
 			)
+		end)
+
+		it("takes the goal's pace from the character's matches, whatever the scope", function()
+			local account = fixture()
+			for d = 1, 5 do
+				account[#account + 1] = match(d, "Alterac Valley", 0, 2000)
+			end
+			local data = RankTab.Data(input({ matches = account, scope = "account" }))
+			assert.are.equal("243 / 729", rows(data.goal)["Per match / per hour"])
+			assert.are.equal("Pace of this character: the last 20 matches (7 with rank points).", data.goal.notes[1])
+			-- The table still reads the account's matches.
+			assert.are.equal("Alterac Valley", data.rows[2].label)
+		end)
+
+		it("leaves the at-cap cell blank when no match ended at the cap", function()
+			local data = RankTab.Data(input())
+			assert.are.equal("", data.rows[2].cells[2].text)
 		end)
 
 		it("lists the battlegrounds fastest first, with the same numbers as the chart", function()
