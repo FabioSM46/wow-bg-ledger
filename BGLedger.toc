@@ -46,5 +46,6 @@ Views\Summary.lua
 Views\ChartsTab.lua
 Views\TrendsTab.lua
 Views\GoalsTab.lua
+Views\RankTab.lua
 Views\ExportDialog.lua
 Views\MinimapButton.lua
