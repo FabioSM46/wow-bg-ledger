@@ -14,7 +14,7 @@
 -- API for the tab and filter files (each adds only its own file, loaded after this one):
 --
 --   Window.RegisterTab(key, build, refresh, opts)
---       key is one of Window.TABS ("summary", "history", "charts", "trends", "goals").
+--       key is one of Window.TABS ("summary", "history", "charts", "trends", "goals", "rank").
 --       build(frame, ctx) runs once, the first time the tab is shown with data;
 --       refresh(frame, ctx) runs every time the window refreshes while that tab is shown
 --       with data. frame is the tab's
@@ -96,7 +96,14 @@ assert(ns.Slash, "Game/Slash.lua must be loaded before Views/Window.lua")
 -- The tabs, left to right: the overview first, then the list of matches, then the
 -- breakdowns. The keys are those the settings store (Schema.VALID_TABS).
 Window.TABS = Schema.VALID_TABS
-Window.LABELS = { summary = "Overview", history = "History", charts = "Maps", trends = "Trends", goals = "Goals" }
+Window.LABELS = {
+	summary = "Overview",
+	history = "History",
+	charts = "Maps",
+	trends = "Trends",
+	goals = "Goals",
+	rank = "Rank",
+}
 
 Window.WIDTH = 720
 Window.HEIGHT = 540
