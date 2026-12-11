@@ -37,6 +37,7 @@ describe("match tracker", function()
 		"UnitFactionGroup",
 		"UnitGUID",
 		"UnitName",
+		"issecretvalue",
 		"time",
 	}
 	local KEY = "Tester-Realm"
@@ -381,6 +382,43 @@ describe("match tracker", function()
 		game.fire("UPDATE_BATTLEFIELD_SCORE")
 		assert.are.equal(1, #char().matches)
 		assert.are.same({ killingBlows = 3, honorableKills = 7, deaths = 1 }, char().matches[1].score)
+	end)
+
+	-- Seen in game (v0.7.0): during a match other players' names are secret strings, and
+	-- comparing one raised in Logic/Scoreboard.lua. The pure logic must never receive one.
+	describe("when the client marks scoreboard values secret", function()
+		before_each(function()
+			game.setGlobal("issecretvalue", function(value)
+				return value == "Hidden-Name"
+			end)
+			local findOwn = ns.Scoreboard.FindOwn
+			ns.Scoreboard.FindOwn = function(rows, me)
+				for _, row in ipairs(rows) do
+					if row.name == "Hidden-Name" then
+						error("attempt to compare a secret string value")
+					end
+				end
+				return findOwn(rows, me)
+			end
+		end)
+
+		it("drops a secret name and still finds the own row", function()
+			enterBattleground()
+			bg.scores = { { "Hidden-Name", 9, 9, 9 }, { "Tester-Realm", 5, 6, 7 } }
+			local score, source, method, index = ns.Tracker.FindOwnScore()
+			assert.are.same({ killingBlows = 5, honorableKills = 6, deaths = 7 }, score)
+			assert.are.same({ "GetBattlefieldScore", "name", 2 }, { source, method, index })
+		end)
+
+		it("records the match with its scoreboard line", function()
+			enterBattleground()
+			bg.winner = 0
+			bg.scores = { { "Hidden-Name", 9, 9, 9 }, { "Tester-Realm", 5, 6, 7 } }
+			game.fire("UPDATE_BATTLEFIELD_SCORE")
+			assert.are.equal(1, #char().matches)
+			assert.are.same({ killingBlows = 5, honorableKills = 6, deaths = 7 }, char().matches[1].score)
+			assert.are.same({}, game.errors)
+		end)
 	end)
 
 	it("finds the own row as Name-OtherRealm when only GetBattlefieldScore exists", function()
