@@ -1136,6 +1136,15 @@ describe("match tracker", function()
 				assert.is_nil(ns.Tracker.ReadRank())
 			end)
 
+			it("reads the total of any level, nil when the game does not answer", function()
+				assert.is_nil(ns.Tracker.ReadRankTotal(7))
+				installRank()
+				assert.are.equal(8400, ns.Tracker.ReadRankTotal(7))
+				assert.are.equal(16600, ns.Tracker.ReadRankTotal(11))
+				assert.is_nil(ns.Tracker.ReadRankTotal(13))
+				assert.is_nil(ns.Tracker.ReadRankTotal("7"))
+			end)
+
 			it("keeps the reading without totals when GetTotalReputationForRenownLevel is missing", function()
 				installRank()
 				game.global("C_MajorFactions").GetTotalReputationForRenownLevel = nil

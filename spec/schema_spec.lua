@@ -1035,6 +1035,18 @@ describe("Schema", function()
 	end)
 
 	describe("GoalSettings", function()
+		it("keeps a PvP rank goal from 1 to 14 and clears anything else", function()
+			assert.are.equal(14, Schema.MAX_RANK)
+			for _, value in ipairs({ 1, 8, 14 }) do
+				local db = { settings = { goals = { rankTarget = value } } }
+				assert.are.equal(value, Schema.GoalSettings(db).rankTarget)
+			end
+			for _, value in ipairs({ 0, 15, 7.5, -1, "8", 0 / 0, math.huge, true }) do
+				local db = { settings = { goals = { rankTarget = value } } }
+				assert.is_nil(Schema.GoalSettings(db).rankTarget)
+			end
+		end)
+
 		it("returns the stored goals table", function()
 			local db = Schema.Migrate(v2Store())
 			db.settings.goals.faction = 729

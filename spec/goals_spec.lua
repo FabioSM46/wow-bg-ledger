@@ -113,19 +113,22 @@ describe("Goals", function()
 		it("describes the goals with no arguments, creating them on an old store", function()
 			local db = { settings = {}, chars = {} }
 			local lines = Goals.Command(db, "", context({ side = "Horde", matches = {} }))
-			assert.are.same({ "Goals: honor 25000, Frostwolf Clan (729, automatic) to Exalted." }, lines)
+			assert.are.same({ "Goals: honor 25000, Frostwolf Clan (729, automatic) to Exalted, PvP rank next." }, lines)
 			assert.are.same({ honorTarget = 25000, standing = "exalted" }, db.settings.goals)
 		end)
 
 		it("names the automatic faction from the recorded reputation", function()
 			local db = v5Store()
 			local lines = Goals.Command(db, "", context({ side = "Horde", matches = db.chars[KEY].matches }))
-			assert.are.same({ "Goals: honor 25000, Warsong Outriders (889, automatic) to Exalted." }, lines)
+			assert.are.same(
+				{ "Goals: honor 25000, Warsong Outriders (889, automatic) to Exalted, PvP rank next." },
+				lines
+			)
 		end)
 
 		it("says automatic when the side is unknown", function()
 			local lines = Goals.Command({}, "", context())
-			assert.are.same({ "Goals: honor 25000, the automatic faction to Exalted." }, lines)
+			assert.are.same({ "Goals: honor 25000, the automatic faction to Exalted, PvP rank next." }, lines)
 		end)
 
 		it("sets the honor target", function()
@@ -165,7 +168,7 @@ describe("Goals", function()
 			local lines = Goals.Command(db, "faction 510", context({ side = "Horde" }))
 			assert.are.equal(510, db.settings.goals.faction)
 			assert.are.equal("reputation faction set to The Defilers (510).", lines[1])
-			assert.are.equal("Goals: honor 25000, The Defilers (510) to Exalted.", lines[2])
+			assert.are.equal("Goals: honor 25000, The Defilers (510) to Exalted, PvP rank next.", lines[2])
 
 			lines = Goals.Command(db, "faction 730", context({ side = "Horde" }))
 			assert.are.equal(730, db.settings.goals.faction)
@@ -174,7 +177,7 @@ describe("Goals", function()
 			lines = Goals.Command(db, "faction AUTO", context({ side = "Horde" }))
 			assert.is_nil(db.settings.goals.faction)
 			assert.truthy(lines[1]:find("set to automatic", 1, true))
-			assert.are.equal("Goals: honor 25000, Frostwolf Clan (729, automatic) to Exalted.", lines[2])
+			assert.are.equal("Goals: honor 25000, Frostwolf Clan (729, automatic) to Exalted, PvP rank next.", lines[2])
 		end)
 
 		it("refuses a faction that is not a battleground faction and lists them", function()
@@ -198,7 +201,27 @@ describe("Goals", function()
 			local lines = Goals.Command(db, "standing Revered", context({ side = "Horde" }))
 			assert.are.equal("revered", db.settings.goals.standing)
 			assert.are.equal("reputation standing set to Revered.", lines[1])
-			assert.truthy(lines[2]:find("to Revered.", 1, true))
+			assert.truthy(lines[2]:find("to Revered, PvP rank next.", 1, true))
+		end)
+
+		it("sets the PvP rank goal, and next clears it", function()
+			local db = {}
+			local lines = Goals.Command(db, "rank 8", context())
+			assert.are.equal(8, db.settings.goals.rankTarget)
+			assert.are.equal("PvP rank goal set to rank 8.", lines[1])
+			assert.truthy(lines[2]:find("PvP rank 8.", 1, true))
+			lines = Goals.Command(db, "rank NEXT", context())
+			assert.is_nil(db.settings.goals.rankTarget)
+			assert.are.equal("PvP rank goal set to the next rank.", lines[1])
+		end)
+
+		it("refuses a PvP rank goal outside 1-14", function()
+			local db = { settings = { goals = { rankTarget = 9 } } }
+			for _, value in ipairs({ "", "0", "15", "7.5", "knight", "nan" }) do
+				local lines = Goals.Command(db, "rank " .. value, context())
+				assert.are.same({ "the PvP rank goal must be a rank from 1 to 14, or next." }, lines)
+				assert.are.equal(9, db.settings.goals.rankTarget)
+			end
 		end)
 
 		it("refuses an unknown standing and lists them", function()
@@ -237,7 +260,7 @@ describe("Goals", function()
 			assert.are.equal(before + 1, #game.chat)
 			assert.truthy(
 				game.chat[#game.chat]:find(
-					"Goals: honor 25000, Warsong Outriders (889, automatic) to Exalted.",
+					"Goals: honor 25000, Warsong Outriders (889, automatic) to Exalted, PvP rank next.",
 					1,
 					true
 				)
@@ -263,7 +286,7 @@ describe("Goals", function()
 			local text = table.concat(game.chat, "\n")
 			assert.truthy(text:find("honor target capped to the game's maximum, 25000.", 1, true))
 			assert.truthy(text:find("reputation faction set to The Defilers (510).", 1, true))
-			assert.truthy(text:find("Goals: honor 25000, The Defilers (510) to Honored.", 1, true))
+			assert.truthy(text:find("Goals: honor 25000, The Defilers (510) to Honored, PvP rank next.", 1, true))
 		end)
 
 		it("is refused with unusable saved data", function()

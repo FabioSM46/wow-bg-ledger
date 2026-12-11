@@ -10,6 +10,7 @@
 --   /bgl goal honor <n>             the honor target (capped to the game's maximum)
 --   /bgl goal faction <id> | auto   the reputation faction; auto picks it from the matches
 --   /bgl goal standing <name>       the reputation standing to reach (hated .. exalted)
+--   /bgl goal rank <n> | next       the Season PvP rank to reach (issue #114)
 local _, ns = ...
 
 local Goals = {}
@@ -18,7 +19,10 @@ ns.Goals = Goals
 local Schema = assert(ns.Schema, "Logic/Schema.lua must be loaded before Game/Goals.lua")
 local Reputation = assert(ns.Reputation, "Logic/Reputation.lua must be loaded before Game/Goals.lua")
 
-Goals.USAGE = "usage: /bgl goal honor <amount>, /bgl goal faction <id> or auto, /bgl goal standing <name>."
+Goals.USAGE = "usage: /bgl goal honor <amount>, /bgl goal faction <id> or auto, /bgl goal standing <name>, "
+	.. "/bgl goal rank <1-"
+	.. Schema.MAX_RANK
+	.. "> or next."
 
 -- A standing name with a capital first letter: "exalted" -> "Exalted".
 local function capitalised(name)
@@ -54,7 +58,8 @@ local function factionLabel(id, context, note)
 	return (string.gsub(name, "|", "||")) .. " (" .. id .. suffix .. ")"
 end
 
--- One line with every goal: "Goals: honor 25000, Stormpike Guard (730, automatic) to Exalted."
+-- One line with every goal:
+-- "Goals: honor 25000, Stormpike Guard (730, automatic) to Exalted, PvP rank next."
 -- context is the one of Goals.Command.
 function Goals.Describe(goals, context)
 	context = type(context) == "table" and context or {}
@@ -69,7 +74,14 @@ function Goals.Describe(goals, context)
 			reputation = "the automatic faction"
 		end
 	end
-	return string.format("Goals: honor %d, %s to %s.", goals.honorTarget, reputation, capitalised(goals.standing))
+	local rank = goals.rankTarget ~= nil and tostring(goals.rankTarget) or "next"
+	return string.format(
+		"Goals: honor %d, %s to %s, PvP rank %s.",
+		goals.honorTarget,
+		reputation,
+		capitalised(goals.standing),
+		rank
+	)
 end
 
 -- Runs "/bgl goal <args>" on db and returns the chat lines: what changed (or why nothing
@@ -121,6 +133,18 @@ function Goals.Command(db, args, context)
 		end
 		goals.standing = Schema.STANDINGS[id]
 		message = "reputation standing set to " .. capitalised(goals.standing) .. "."
+	elseif what == "rank" then
+		if string.lower(value) == "next" then
+			goals.rankTarget = nil
+			message = "PvP rank goal set to the next rank."
+		else
+			local level = tonumber(value)
+			if level == nil or level ~= level or level < 1 or level > Schema.MAX_RANK or level ~= math.floor(level) then
+				return { string.format("the PvP rank goal must be a rank from 1 to %d, or next.", Schema.MAX_RANK) }
+			end
+			goals.rankTarget = level
+			message = string.format("PvP rank goal set to rank %d.", level)
+		end
 	else
 		return { Goals.USAGE }
 	end

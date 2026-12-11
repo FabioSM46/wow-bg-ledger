@@ -323,6 +323,22 @@ function Tracker.ReadRank()
 	return Rank.Reading(progress, levelTotal, weekCapTotal)
 end
 
+-- The season total of rank points needed to reach level, as the game reports it
+-- (C_MajorFactions.GetTotalReputationForRenownLevel), or nil. The Rank tab reads the total
+-- of the rank goal with it (issue #114).
+function Tracker.ReadRankTotal(level)
+	level = number(level)
+	local api = C_MajorFactions
+	if level == nil or type(api) ~= "table" then
+		return nil
+	end
+	local total = number(safe(api.GetTotalReputationForRenownLevel, Rank.FACTION_ID, level))
+	if total == nil or total < 0 then
+		return nil
+	end
+	return total
+end
+
 -- Reads scoreboard row i through C_PvP.GetScoreInfo (modern clients): a table with name,
 -- guid and the columns, honorGained included (unverified on WoW Forever: a missing field
 -- stays nil), or nil.
